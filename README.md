@@ -13,7 +13,7 @@ Use `x,y,width,height` for crop rectangles. Paste the external-drive folder into
 
 ## Viewing Tracker
 
-Queue a folder, then **Build tracker from queued files**. It tracks the selected start file back 1 week. Filename text like `watched` is ignored; only UI marks count.
+Queue a folder, then **Build tracker from queued files**. It tracks the selected start file back 1 week. Filename text like `watched` is ignored; only UI **finished** marks count.
 
 ## Clips
 

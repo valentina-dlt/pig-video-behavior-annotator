@@ -537,7 +537,7 @@
           </div>
           <div class="row" style="margin-top: 10px;">
             <button id="buildTracker" type="button">Build tracker from queued files</button>
-            <button id="markCurrentWatched" type="button">Mark current watched</button>
+            <button id="markCurrentFinished" type="button">Mark current finished</button>
             <button id="exportTrackerCsv" type="button">Export tracker CSV</button>
             <span class="subtle" id="trackerSummary">Tracker empty.</span>
           </div>
@@ -806,7 +806,7 @@
     let videoQueue = [];
     let currentQueueIndex = -1;
     let trackerRows = [];
-    let trackerWatched = JSON.parse(localStorage.getItem("pigVideoTrackerWatched") || "{}");
+    let trackerFinished = JSON.parse(localStorage.getItem("pigVideoTrackerFinished") || localStorage.getItem("pigVideoTrackerWatched") || "{}");
     let lastAutosaveAt = 0;
     let lastAutosaveText = "";
 
@@ -1047,18 +1047,18 @@
 
     function renderTracker() {
       els.trackerList.innerHTML = "";
-      const watchedCount = trackerRows.filter(row => trackerWatched[row.id]).length;
-      els.trackerSummary.textContent = trackerRows.length ? `${watchedCount}/${trackerRows.length} watched by UI mark.` : "Tracker empty.";
+      const finishedCount = trackerRows.filter(row => trackerFinished[row.id]).length;
+      els.trackerSummary.textContent = trackerRows.length ? `${finishedCount}/${trackerRows.length} finished by UI mark.` : "Tracker empty.";
       trackerRows.forEach((row, index) => {
         const item = document.createElement("div");
-        item.className = `tracker-item${trackerWatched[row.id] ? " done" : ""}`;
+        item.className = `tracker-item${trackerFinished[row.id] ? " done" : ""}`;
         const checkbox = document.createElement("input");
         checkbox.type = "checkbox";
-        checkbox.checked = Boolean(trackerWatched[row.id]);
+        checkbox.checked = Boolean(trackerFinished[row.id]);
         checkbox.addEventListener("change", () => {
-          if (checkbox.checked) trackerWatched[row.id] = new Date().toISOString();
-          else delete trackerWatched[row.id];
-          localStorage.setItem("pigVideoTrackerWatched", JSON.stringify(trackerWatched));
+          if (checkbox.checked) trackerFinished[row.id] = new Date().toISOString();
+          else delete trackerFinished[row.id];
+          localStorage.setItem("pigVideoTrackerFinished", JSON.stringify(trackerFinished));
           renderTracker();
           saveDraft(true);
         });
@@ -1077,26 +1077,26 @@
       });
     }
 
-    function markCurrentWatched() {
+    function markCurrentFinished() {
       const current = videoQueue[currentQueueIndex];
       if (!current) {
-        update("Load a queued video before marking watched.");
+        update("Load a queued video before marking finished.");
         return;
       }
       const id = cleanWatchedName(current.path || current.file.name);
-      trackerWatched[id] = new Date().toISOString();
-      localStorage.setItem("pigVideoTrackerWatched", JSON.stringify(trackerWatched));
+      trackerFinished[id] = new Date().toISOString();
+      localStorage.setItem("pigVideoTrackerFinished", JSON.stringify(trackerFinished));
       renderTracker();
-      update("Marked current video watched.");
+      update("Marked current video finished.");
     }
 
     function exportTrackerCsv() {
-      const headers = ["index", "timestamp", "watched_by_ui", "watched_at_iso", "filename", "path"];
+      const headers = ["index", "timestamp", "finished_by_ui", "finished_at_iso", "filename", "path"];
       const rows = trackerRows.map((row, index) => [
         index + 1,
         row.timestamp ? row.timestamp.toISOString() : "",
-        trackerWatched[row.id] ? "Yes" : "No",
-        trackerWatched[row.id] || "",
+        trackerFinished[row.id] ? "Yes" : "No",
+        trackerFinished[row.id] || "",
         row.filename,
         cleanWatchedName(row.path)
       ]);
@@ -1277,7 +1277,7 @@
       const draft = {
         state,
         trackerRows: trackerRows.map(row => ({ id: row.id, path: row.path, filename: row.filename, timestamp: row.timestamp?.toISOString() || "" })),
-        trackerWatched,
+        trackerFinished,
         fields: metadata(),
         pending: pendingFields(),
         savedAt: new Date().toISOString()
@@ -1302,7 +1302,7 @@
         ...row,
         timestamp: row.timestamp ? new Date(row.timestamp) : null
       }));
-      trackerWatched = draft.trackerWatched || trackerWatched;
+      trackerFinished = draft.trackerFinished || draft.trackerWatched || trackerFinished;
       els.sourcePath.value = draft.fields?.source_path || "";
       els.commonFolder.value = draft.fields?.common_video_folder || "";
       els.reviewer.value = draft.fields?.reviewer || "";
@@ -1338,7 +1338,7 @@
       state.maxViewed = 0;
       state.points = 0;
       trackerRows = [];
-      trackerWatched = {};
+      trackerFinished = {};
       els.video.removeAttribute("src");
       els.video.load();
       [
@@ -1362,6 +1362,7 @@
       ].forEach(input => input.value = "");
       localStorage.removeItem("pigVideoAnnotatorDraft");
       localStorage.removeItem("pigVideoTrackerWatched");
+      localStorage.removeItem("pigVideoTrackerFinished");
       setAutosaveStatus("Autosave cleared");
       update("Cleared.");
       localStorage.removeItem("pigVideoAnnotatorDraft");
@@ -1399,7 +1400,7 @@
     document.getElementById("exportCsv").addEventListener("click", downloadCsv);
     document.getElementById("copyCsv").addEventListener("click", copyCsv);
     document.getElementById("buildTracker").addEventListener("click", buildTracker);
-    document.getElementById("markCurrentWatched").addEventListener("click", markCurrentWatched);
+    document.getElementById("markCurrentFinished").addEventListener("click", markCurrentFinished);
     document.getElementById("exportTrackerCsv").addEventListener("click", exportTrackerCsv);
     document.getElementById("toggleButtons").addEventListener("click", () => {
       const hidden = els.behaviorButtons.classList.toggle("hidden");
