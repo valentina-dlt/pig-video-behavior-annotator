@@ -132,6 +132,17 @@
       flex-wrap: wrap;
     }
 
+    .autosave-pill {
+      border: 1px solid #b8d4c8;
+      border-radius: 999px;
+      padding: 7px 10px;
+      background: var(--green-soft);
+      color: var(--green);
+      font-size: 13px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
     .layout {
       display: grid;
       grid-template-columns: minmax(0, 1.55fr) minmax(340px, 0.95fr);
@@ -435,9 +446,10 @@
         <div class="subtle">Timestamped clicks, clean CSV export, and progress tracking for long MP4 review sessions.</div>
       </div>
       <div class="header-actions">
+        <span class="autosave-pill" id="autosaveStatus">Autosave on</span>
         <button id="exportCsv" class="primary" type="button">Export CSV</button>
-        <button id="saveSession" type="button">Save Session</button>
-        <button id="loadSession" type="button">Load Session</button>
+        <button id="saveSession" type="button">Save Now</button>
+        <button id="loadSession" type="button">Restore Draft</button>
         <button id="clearAll" class="danger" type="button">Clear</button>
       </div>
     </header>
@@ -684,11 +696,14 @@
       streakCount: document.getElementById("streakCount"),
       timeReadout: document.getElementById("timeReadout"),
       status: document.getElementById("status"),
+      autosaveStatus: document.getElementById("autosaveStatus"),
       dropZone: document.getElementById("dropZone")
     };
 
     let videoQueue = [];
     let currentQueueIndex = -1;
+    let lastAutosaveAt = 0;
+    let lastAutosaveText = "";
 
     function pad(value) {
       return String(Math.floor(value)).padStart(2, "0");
@@ -899,7 +914,7 @@
       els.timeReadout.textContent = `${formatTime(els.video.currentTime)} / ${formatTime(state.duration)} at ${els.video.playbackRate.toFixed(2)}x`;
       renderEvents();
       if (message) els.status.textContent = message;
-      saveDraft();
+      saveDraft(Boolean(message));
     }
 
     function logEvent(behavior) {
@@ -952,17 +967,31 @@
       update("CSV copied to clipboard.");
     }
 
-    function saveDraft() {
+    function setAutosaveStatus(text) {
+      els.autosaveStatus.textContent = text;
+      lastAutosaveText = text;
+    }
+
+    function saveDraft(force = false) {
+      const now = Date.now();
+      if (!force && now - lastAutosaveAt < 2500) return;
       const draft = {
         state,
         fields: metadata(),
-        pending: pendingFields()
+        pending: pendingFields(),
+        savedAt: new Date().toISOString()
       };
       localStorage.setItem("pigVideoAnnotatorDraft", JSON.stringify(draft));
+      lastAutosaveAt = now;
+      setAutosaveStatus(`Autosaved ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`);
     }
 
-    function loadDraft() {
-      const draft = JSON.parse(localStorage.getItem("pigVideoAnnotatorDraft") || "null");
+    function getDraft() {
+      return JSON.parse(localStorage.getItem("pigVideoAnnotatorDraft") || "null");
+    }
+
+    function loadDraft(isAutoRestore = false) {
+      const draft = getDraft();
       if (!draft) {
         update("No saved session found.");
         return;
@@ -982,7 +1011,8 @@
       els.recoveryDuration.value = draft.pending?.recoveryDuration || "";
       els.description.value = draft.pending?.description || "";
       els.note.value = draft.pending?.note || "";
-      update("Loaded saved annotations. Re-select the video file to continue playback.");
+      const savedAt = draft.savedAt ? new Date(draft.savedAt).toLocaleString() : "an earlier session";
+      update(`${isAutoRestore ? "Autosaved draft restored" : "Loaded saved annotations"} from ${savedAt}. Re-select the video file to continue playback.`);
     }
 
     function clearAll() {
@@ -1013,7 +1043,10 @@
         els.note
       ].forEach(input => input.value = "");
       localStorage.removeItem("pigVideoAnnotatorDraft");
+      setAutosaveStatus("Autosave cleared");
       update("Cleared.");
+      localStorage.removeItem("pigVideoAnnotatorDraft");
+      setAutosaveStatus("Autosave cleared");
     }
 
     els.videoInput.addEventListener("change", event => queueFiles(event.target.files));
@@ -1037,7 +1070,7 @@
       "description",
       "note"
     ].forEach(id => {
-      els[id].addEventListener("input", saveDraft);
+      els[id].addEventListener("input", () => saveDraft(true));
     });
 
     document.getElementById("exportCsv").addEventListener("click", downloadCsv);
@@ -1050,8 +1083,8 @@
     });
     document.getElementById("printKey").addEventListener("click", () => window.print());
     document.getElementById("saveSession").addEventListener("click", () => {
-      saveDraft();
-      update("Session saved in this browser.");
+      saveDraft(true);
+      update("Saved now in this browser.");
     });
     document.getElementById("loadSession").addEventListener("click", loadDraft);
     document.getElementById("clearAll").addEventListener("click", clearAll);
@@ -1128,6 +1161,10 @@
 
     renderButtons();
     renderQueue();
+    if (getDraft()) {
+      loadDraft(true);
+    }
+    window.addEventListener("beforeunload", () => saveDraft(true));
     update();
   </script>
 </body>

@@ -78,4 +78,8 @@ Browsers do not usually expose full local filepaths for privacy, so paste the or
 
 ## Session Recovery
 
-Use **Save Session** to store the current annotations in the browser. Use **Load Session** to recover them later, then re-select the video file to continue playback.
+The app autosaves annotations, metadata, and unfinished note fields in the browser after edits and event clicks. It also restores the latest draft automatically when the page opens.
+
+Use **Save Now** if you want to force an immediate browser draft save. Use **Restore Draft** if you cleared fields by mistake or want to reload the browser draft manually.
+
+Autosave is for recovery on the same computer/browser. Use **Export CSV** regularly for the durable copy you can archive, share, or analyze later. After restoring an autosaved draft, re-select the video file to continue playback because browsers do not allow webpages to reopen local videos by path automatically.
