@@ -188,6 +188,14 @@
       display: block;
     }
 
+    .mode-banner {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--line);
+      background: #eef6f2;
+      color: var(--green);
+      font-weight: 800;
+    }
+
     .file-zone {
       border: 1px dashed #9aa7a0;
       border-radius: 8px;
@@ -383,6 +391,14 @@
       font-size: 13px;
     }
 
+    .command-box {
+      width: 100%;
+      min-height: 92px;
+      margin-top: 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+    }
+
     @media print {
       header,
       .video-panel,
@@ -456,6 +472,7 @@
 
     <main class="layout">
       <section class="panel video-panel">
+        <div class="mode-banner">Mode 1: Seizure Detection. Classification is intentionally deferred.</div>
         <div class="video-toolbar">
           <div class="file-zone" id="dropZone">
             <strong>Choose or drop an MP4 video</strong>
@@ -542,13 +559,12 @@
           <div class="side-section">
             <div class="grid-2">
               <label>
-                Severity
-                <select id="severity">
-                  <option value="">Not scored</option>
-                  <option>Mild</option>
-                  <option>Moderate</option>
-                  <option>Severe</option>
-                  <option>Unclear</option>
+                Seizure detected?
+                <select id="seizureDetected">
+                  <option value="">Unreviewed / unsure</option>
+                  <option>Yes</option>
+                  <option>No</option>
+                  <option>Possible</option>
                 </select>
               </label>
               <label>
@@ -563,37 +579,71 @@
             </div>
             <div class="grid-2" style="margin-top: 10px;">
               <label>
-                Activity duration (seconds)
-                <input id="activityDuration" inputmode="decimal" placeholder="120, 300, unsure">
+                Clip start
+                <input id="clipStart" placeholder="00:00 or click Set start">
               </label>
               <label>
-                Recovery duration (seconds)
-                <input id="recoveryDuration" inputmode="decimal" placeholder="60, hard to tell">
+                Clip end
+                <input id="clipEnd" placeholder="00:00 or click Set end">
+              </label>
+            </div>
+            <div class="row" style="margin-top: 10px;">
+              <button id="setClipStart" type="button">Set start</button>
+              <button id="setClipEnd" type="button">Set end</button>
+              <span class="subtle" id="clipDurationReadout">Clip duration: 0s</span>
+            </div>
+            <div class="grid-2" style="margin-top: 10px;">
+              <label>
+                Pig / zone label
+                <input id="cropLabel" placeholder="Pig 003, pen 7 left, sleeping pile">
+              </label>
+              <label>
+                Crop rectangle x,y,w,h
+                <input id="cropRect" placeholder="e.g. 420,180,640,480">
               </label>
             </div>
             <label style="margin-top: 10px;">
-              Description for next click
-              <textarea id="description" placeholder="Observed sequence: freezes, walks backwards, circles, falls, convulsions, head/mouth movement, recovery behavior"></textarea>
+              Detection tags
+              <select id="detectionTags" multiple size="6">
+                <option>head up</option>
+                <option>mouth movement</option>
+                <option>twitching / spasm</option>
+                <option>walking backwards</option>
+                <option>circling</option>
+                <option>fall / collapse</option>
+                <option>convulsion</option>
+                <option>recovery unclear</option>
+                <option>farmer present</option>
+                <option>feeding time</option>
+                <option>other pigs interfering</option>
+                <option>poor visibility</option>
+              </select>
             </label>
             <label style="margin-top: 10px;">
-              Notes for next click
-              <textarea id="note" placeholder="Context: farmer in, lights just on, feeding time, other pigs interfering, uncertainty"></textarea>
+              Detection notes
+              <textarea id="description" placeholder="Only what matters for detection: why yes/no/possible, visibility, pig identity, zone, follow-up needed"></textarea>
             </label>
+            <label style="margin-top: 10px;">
+              Output clip filename
+              <input id="clipFilename" placeholder="auto-generated if blank">
+            </label>
+            <textarea id="ffmpegCommand" class="command-box" readonly placeholder="The crop/export command for the current detection will appear here."></textarea>
           </div>
           <div class="side-section">
             <div class="row" style="margin-bottom: 8px;">
               <button id="toggleButtons" type="button" aria-pressed="true">Hide buttons</button>
               <button id="printKey" type="button">Print shortcut key</button>
+              <button id="copyCommand" type="button">Copy clip command</button>
             </div>
             <div class="behavior-grid" id="behaviorButtons"></div>
             <div class="severity-guide">
-              <div><b>Mild:</b> subtle twitching/spasm; standing or walking not impaired.</div>
-              <div><b>Moderate:</b> stumbling, impaired walking or standing, circling, or walking backwards.</div>
-              <div><b>Severe:</b> fall to ground, full-body convulsions, shaking, or jerking limbs.</div>
+              <div><b>Detection mode:</b> mark whether a seizure is present, capture start/end, document pig/zone crop, and export the matching clip.</div>
+              <div><b>Crop rectangle:</b> enter pixels as <b>x,y,width,height</b>. If unsure, use a broad pen zone and refine later.</div>
+              <div><b>Classification mode:</b> seizure severity/type scoring comes later.</div>
             </div>
           </div>
           <div class="status">
-            Shortcuts: <span class="kbd">1</span>-<span class="kbd">9</span> log example-file event options, <span class="kbd">space</span> play/pause, arrows scrub, <span class="kbd">z</span> undo.
+            Shortcuts: <span class="kbd">[</span> start, <span class="kbd">]</span> end, <span class="kbd">Y</span> log yes, <span class="kbd">N</span> log no, <span class="kbd">?</span> possible, arrows scrub.
           </div>
         </section>
 
@@ -602,9 +652,9 @@
             <strong>Printable Shortcut Key</strong>
             <div class="shortcut-key" id="shortcutKey"></div>
             <div class="severity-guide">
-              <div><b>Mild:</b> subtle twitching/spasm; walking or standing not impaired.</div>
-              <div><b>Moderate:</b> stumbling, impaired walking/standing, circling, or walking backwards.</div>
-              <div><b>Severe:</b> fall, full-body convulsions, shaking, or jerking limbs.</div>
+              <div><b>Yes:</b> seizure detected in this clip segment.</div>
+              <div><b>No:</b> reviewed segment with no seizure detected.</div>
+              <div><b>Possible:</b> flag for follow-up when visibility, identity, or movement is uncertain.</div>
             </div>
           </div>
         </section>
@@ -623,8 +673,8 @@
                 <tr>
                   <th>#</th>
                   <th>Time</th>
-                  <th>Behavior</th>
-                  <th>Severity</th>
+                  <th>Mode</th>
+                  <th>Detected</th>
                   <th>Note</th>
                   <th>Action</th>
                 </tr>
@@ -640,22 +690,12 @@
 
   <script>
     const behaviors = [
-      "Seizure observed",
-      "Possible seizure",
-      "Head / mouth movement",
-      "Twitching / spasm",
-      "Walking backwards",
-      "Circling",
-      "Fall / collapse",
-      "Convulsion",
-      "Recovery",
-      "Feeding",
-      "Drinking",
-      "Walking",
-      "Resting",
-      "Social contact",
-      "Aggression",
-      "Other / flag"
+      { key: "Y", label: "Log seizure: Yes", detected: "Yes" },
+      { key: "N", label: "Log seizure: No", detected: "No" },
+      { key: "?", label: "Log seizure: Possible", detected: "Possible" },
+      { key: "[", label: "Set clip start", action: "start" },
+      { key: "]", label: "Set clip end", action: "end" },
+      { key: "C", label: "Copy clip command", action: "copy" }
     ];
 
     const state = {
@@ -679,12 +719,17 @@
       ageAtEvent: document.getElementById("ageAtEvent"),
       eventDate: document.getElementById("eventDate"),
       sessionLabel: document.getElementById("sessionLabel"),
-      severity: document.getElementById("severity"),
+      seizureDetected: document.getElementById("seizureDetected"),
       sleepState: document.getElementById("sleepState"),
-      activityDuration: document.getElementById("activityDuration"),
-      recoveryDuration: document.getElementById("recoveryDuration"),
+      clipStart: document.getElementById("clipStart"),
+      clipEnd: document.getElementById("clipEnd"),
+      clipDurationReadout: document.getElementById("clipDurationReadout"),
+      cropLabel: document.getElementById("cropLabel"),
+      cropRect: document.getElementById("cropRect"),
+      detectionTags: document.getElementById("detectionTags"),
       description: document.getElementById("description"),
-      note: document.getElementById("note"),
+      clipFilename: document.getElementById("clipFilename"),
+      ffmpegCommand: document.getElementById("ffmpegCommand"),
       behaviorButtons: document.getElementById("behaviorButtons"),
       shortcutKey: document.getElementById("shortcutKey"),
       queueList: document.getElementById("queueList"),
@@ -722,6 +767,21 @@
       return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
     }
 
+    function parseTime(value) {
+      const text = String(value || "").trim();
+      if (!text) return 0;
+      if (/^\d+(\.\d+)?$/.test(text)) return Number(text);
+      const parts = text.split(":").map(Number);
+      if (parts.some(part => !Number.isFinite(part))) return 0;
+      if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+      if (parts.length === 2) return parts[0] * 60 + parts[1];
+      return 0;
+    }
+
+    function selectedTags() {
+      return Array.from(els.detectionTags.selectedOptions).map(option => option.value).join("; ");
+    }
+
     function metadata() {
       return {
         source_path: els.sourcePath.value.trim(),
@@ -740,13 +800,40 @@
 
     function pendingFields() {
       return {
-        severity: els.severity.value,
+        seizureDetected: els.seizureDetected.value,
         sleepState: els.sleepState.value,
-        activityDuration: els.activityDuration.value.trim(),
-        recoveryDuration: els.recoveryDuration.value.trim(),
+        clipStart: els.clipStart.value.trim(),
+        clipEnd: els.clipEnd.value.trim(),
+        cropLabel: els.cropLabel.value.trim(),
+        cropRect: els.cropRect.value.trim(),
+        detectionTags: selectedTags(),
         description: els.description.value,
-        note: els.note.value
+        clipFilename: els.clipFilename.value.trim()
       };
+    }
+
+    function outputFilename() {
+      if (els.clipFilename.value.trim()) return els.clipFilename.value.trim();
+      const base = (state.videoName || "seizure-detection").replace(/\.[^.]+$/, "");
+      const pig = (els.pigId.value || els.cropLabel.value || "zone").replace(/[^a-z0-9_-]+/gi, "-").replace(/^-|-$/g, "");
+      const start = formatTime(parseTime(els.clipStart.value)).replace(/:/g, "-");
+      return `${base}_${pig}_${start}_clip.mp4`;
+    }
+
+    function shellQuote(value) {
+      return `'${String(value || "").replace(/'/g, "'\\''")}'`;
+    }
+
+    function currentClipCommand() {
+      const source = els.sourcePath.value.trim() || state.videoName;
+      const start = parseTime(els.clipStart.value);
+      const end = parseTime(els.clipEnd.value);
+      const duration = Math.max(0, end - start);
+      const crop = els.cropRect.value.trim();
+      const vf = crop ? ` -vf ${shellQuote(`crop=${crop}`)}` : "";
+      const output = outputFilename();
+      if (!source || !duration) return "";
+      return `ffmpeg -y -ss ${start.toFixed(3)} -i ${shellQuote(source)} -t ${duration.toFixed(3)}${vf} -c:v libx264 -crf 18 -preset veryfast -c:a copy ${shellQuote(output)}`;
     }
 
     function makeCsv() {
@@ -756,13 +843,20 @@
         "logged_at_iso",
         "video_time_seconds",
         "video_time_hms",
-        "behavior",
-        "severity",
-        "description",
+        "mode",
+        "seizure_detected",
+        "clip_start_seconds",
+        "clip_end_seconds",
+        "clip_duration_seconds",
+        "clip_start_hms",
+        "clip_end_hms",
         "asleep_awake",
-        "activity_duration_seconds",
-        "recovery_duration_seconds",
-        "note",
+        "pig_zone_label",
+        "crop_rect_xywh",
+        "detection_tags",
+        "detection_notes",
+        "output_clip_file",
+        "ffmpeg_command",
         "source_path",
         "common_video_folder",
         "video_file",
@@ -780,13 +874,20 @@
         logged_at_iso: event.loggedAt,
         video_time_seconds: event.time.toFixed(3),
         video_time_hms: formatTime(event.time),
-        behavior: event.behavior,
-        severity: event.severity,
-        description: event.description,
+        mode: "seizure_detection",
+        seizure_detected: event.seizureDetected,
+        clip_start_seconds: event.clipStart.toFixed(3),
+        clip_end_seconds: event.clipEnd.toFixed(3),
+        clip_duration_seconds: event.clipDuration.toFixed(3),
+        clip_start_hms: formatTime(event.clipStart),
+        clip_end_hms: formatTime(event.clipEnd),
         asleep_awake: event.sleepState,
-        activity_duration_seconds: event.activityDuration,
-        recovery_duration_seconds: event.recoveryDuration,
-        note: event.note,
+        pig_zone_label: event.cropLabel,
+        crop_rect_xywh: event.cropRect,
+        detection_tags: event.detectionTags,
+        detection_notes: event.description,
+        output_clip_file: event.clipFilename,
+        ffmpeg_command: event.ffmpegCommand,
         ...meta
       }));
       return [
@@ -801,14 +902,12 @@
       behaviors.forEach((behavior, index) => {
         const button = document.createElement("button");
         button.type = "button";
-        button.textContent = `${index + 1}. ${behavior}`;
-        button.addEventListener("click", () => logEvent(behavior));
+        button.textContent = `${behavior.key}. ${behavior.label}`;
+        button.addEventListener("click", () => runBehaviorAction(behavior));
         els.behaviorButtons.appendChild(button);
-        if (index < 9) {
-          const key = document.createElement("div");
-          key.innerHTML = `<b>${index + 1}</b> ${behavior}`;
-          els.shortcutKey.appendChild(key);
-        }
+        const key = document.createElement("div");
+        key.innerHTML = `<b>${behavior.key}</b> ${behavior.label}`;
+        els.shortcutKey.appendChild(key);
       });
       [
         ["Space", "Play / pause"],
@@ -878,9 +977,9 @@
         row.innerHTML = `
           <td>${index}</td>
           <td>${formatTime(event.time)}</td>
-          <td>${event.behavior}</td>
-          <td>${event.severity || ""}</td>
-          <td class="note">${event.note ? escapeHtml(event.note) : ""}</td>
+          <td>Seizure detection</td>
+          <td>${event.seizureDetected || ""}</td>
+          <td class="note">${event.description ? escapeHtml(event.description) : ""}</td>
           <td><button class="small danger" type="button" data-delete="${index - 1}">Delete</button></td>
         `;
         els.eventRows.appendChild(row);
@@ -912,28 +1011,55 @@
       els.clipProgress.textContent = `${Math.round(progress)}%`;
       els.streakCount.textContent = state.points;
       els.timeReadout.textContent = `${formatTime(els.video.currentTime)} / ${formatTime(state.duration)} at ${els.video.playbackRate.toFixed(2)}x`;
+      const clipStart = parseTime(els.clipStart.value);
+      const clipEnd = parseTime(els.clipEnd.value);
+      els.clipDurationReadout.textContent = `Clip duration: ${Math.max(0, clipEnd - clipStart).toFixed(1)}s`;
+      els.ffmpegCommand.value = currentClipCommand();
       renderEvents();
       if (message) els.status.textContent = message;
       saveDraft(Boolean(message));
     }
 
-    function logEvent(behavior) {
+    function setClipPoint(kind) {
+      const current = formatTime(els.video.currentTime || 0);
+      if (kind === "start") els.clipStart.value = current;
+      if (kind === "end") els.clipEnd.value = current;
+      update(`Set clip ${kind} at ${current}.`);
+    }
+
+    function runBehaviorAction(behavior) {
+      if (behavior.action === "start") return setClipPoint("start");
+      if (behavior.action === "end") return setClipPoint("end");
+      if (behavior.action === "copy") return copyCommand();
+      if (behavior.detected) {
+        els.seizureDetected.value = behavior.detected;
+        return logEvent();
+      }
+    }
+
+    function logEvent() {
+      const start = parseTime(els.clipStart.value);
+      const end = parseTime(els.clipEnd.value) || (els.video.currentTime || 0);
+      const clipDuration = Math.max(0, end - start);
       const event = {
         time: els.video.currentTime || 0,
-        behavior,
-        severity: els.severity.value,
+        seizureDetected: els.seizureDetected.value,
         sleepState: els.sleepState.value,
-        activityDuration: els.activityDuration.value.trim(),
-        recoveryDuration: els.recoveryDuration.value.trim(),
+        clipStart: start,
+        clipEnd: end,
+        clipDuration,
+        cropLabel: els.cropLabel.value.trim(),
+        cropRect: els.cropRect.value.trim(),
+        detectionTags: selectedTags(),
         description: els.description.value.trim(),
-        note: els.note.value.trim(),
+        clipFilename: outputFilename(),
+        ffmpegCommand: currentClipCommand(),
         loggedAt: new Date().toISOString()
       };
       state.events.push(event);
       state.points += 10;
       els.description.value = "";
-      els.note.value = "";
-      update(`Logged ${behavior} at ${formatTime(event.time)}.`);
+      update(`Logged seizure ${event.seizureDetected || "unreviewed"} from ${formatTime(start)} to ${formatTime(end)}.`);
     }
 
     function loadVideo(file, pathHint = "") {
@@ -965,6 +1091,16 @@
     async function copyCsv() {
       await navigator.clipboard.writeText(makeCsv());
       update("CSV copied to clipboard.");
+    }
+
+    async function copyCommand() {
+      const command = currentClipCommand();
+      if (!command) {
+        update("Set source path, clip start, and clip end before copying a clip command.");
+        return;
+      }
+      await navigator.clipboard.writeText(command);
+      update("Clip export command copied.");
     }
 
     function setAutosaveStatus(text) {
@@ -1005,12 +1141,18 @@
       els.ageAtEvent.value = draft.fields?.age_at_event || "";
       els.eventDate.value = draft.fields?.event_date || "";
       els.sessionLabel.value = draft.fields?.session_label || "";
-      els.severity.value = draft.pending?.severity || "";
+      els.seizureDetected.value = draft.pending?.seizureDetected || "";
       els.sleepState.value = draft.pending?.sleepState || "";
-      els.activityDuration.value = draft.pending?.activityDuration || "";
-      els.recoveryDuration.value = draft.pending?.recoveryDuration || "";
+      els.clipStart.value = draft.pending?.clipStart || "";
+      els.clipEnd.value = draft.pending?.clipEnd || "";
+      els.cropLabel.value = draft.pending?.cropLabel || "";
+      els.cropRect.value = draft.pending?.cropRect || "";
+      const draftTags = (draft.pending?.detectionTags || "").split("; ").filter(Boolean);
+      Array.from(els.detectionTags.options).forEach(option => {
+        option.selected = draftTags.includes(option.value);
+      });
       els.description.value = draft.pending?.description || "";
-      els.note.value = draft.pending?.note || "";
+      els.clipFilename.value = draft.pending?.clipFilename || "";
       const savedAt = draft.savedAt ? new Date(draft.savedAt).toLocaleString() : "an earlier session";
       update(`${isAutoRestore ? "Autosaved draft restored" : "Loaded saved annotations"} from ${savedAt}. Re-select the video file to continue playback.`);
     }
@@ -1035,12 +1177,15 @@
         els.ageAtEvent,
         els.eventDate,
         els.sessionLabel,
-        els.severity,
+        els.seizureDetected,
         els.sleepState,
-        els.activityDuration,
-        els.recoveryDuration,
+        els.clipStart,
+        els.clipEnd,
+        els.cropLabel,
+        els.cropRect,
+        els.detectionTags,
         els.description,
-        els.note
+        els.clipFilename
       ].forEach(input => input.value = "");
       localStorage.removeItem("pigVideoAnnotatorDraft");
       setAutosaveStatus("Autosave cleared");
@@ -1063,14 +1208,18 @@
       "ageAtEvent",
       "eventDate",
       "sessionLabel",
-      "severity",
+      "seizureDetected",
       "sleepState",
-      "activityDuration",
-      "recoveryDuration",
+      "clipStart",
+      "clipEnd",
+      "cropLabel",
+      "cropRect",
+      "detectionTags",
       "description",
-      "note"
+      "clipFilename"
     ].forEach(id => {
       els[id].addEventListener("input", () => saveDraft(true));
+      els[id].addEventListener("change", () => saveDraft(true));
     });
 
     document.getElementById("exportCsv").addEventListener("click", downloadCsv);
@@ -1082,6 +1231,7 @@
       update(hidden ? "Behavior buttons hidden. Shortcuts still work." : "Behavior buttons visible.");
     });
     document.getElementById("printKey").addEventListener("click", () => window.print());
+    document.getElementById("copyCommand").addEventListener("click", copyCommand);
     document.getElementById("saveSession").addEventListener("click", () => {
       saveDraft(true);
       update("Saved now in this browser.");
@@ -1099,6 +1249,8 @@
     document.getElementById("back5").addEventListener("click", () => {
       els.video.currentTime = Math.max(0, els.video.currentTime - 5);
     });
+    document.getElementById("setClipStart").addEventListener("click", () => setClipPoint("start"));
+    document.getElementById("setClipEnd").addEventListener("click", () => setClipPoint("end"));
     document.getElementById("forward5").addEventListener("click", () => {
       els.video.currentTime = Math.min(els.video.duration || Infinity, els.video.currentTime + 5);
     });
@@ -1133,9 +1285,12 @@
       const active = document.activeElement;
       const isTyping = active && ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName);
       if (isTyping) return;
-      if (event.key >= "1" && event.key <= "9") {
-        logEvent(behaviors[Number(event.key) - 1]);
-      }
+      if (event.key.toLowerCase() === "y") runBehaviorAction(behaviors[0]);
+      if (event.key.toLowerCase() === "n") runBehaviorAction(behaviors[1]);
+      if (event.key === "?") runBehaviorAction(behaviors[2]);
+      if (event.key === "[") setClipPoint("start");
+      if (event.key === "]") setClipPoint("end");
+      if (event.key.toLowerCase() === "c") copyCommand();
       if (event.key === " ") {
         event.preventDefault();
         els.video.paused ? els.video.play() : els.video.pause();

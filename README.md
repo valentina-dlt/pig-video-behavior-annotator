@@ -1,12 +1,12 @@
 # Pig Video Behavior Annotator
 
-A small browser-based tool for reviewing local MP4 videos and exporting timestamped behavior annotations as CSV.
+A small browser-based tool for reviewing local MP4 videos, logging seizure-detection decisions, documenting pig/zone crops, and exporting timestamped CSV rows that can be used to generate cropped MP4 clips.
 
 ## Use
 
-Open `index.html` in a browser, choose or drag in an MP4, fill in any useful metadata, and click behavior buttons while watching. Number keys log the first nine visible behaviors at the current video timestamp. Press `space` to play or pause, and `z` to undo the last event.
+Open `index.html` in a browser, choose or drag in an MP4, fill in any useful metadata, and use **Mode 1: Seizure Detection**. Classification/severity scoring is intentionally not part of this mode.
 
-The structured fields support both broad behavior scanning and seizure-style logs, including pig ID, age at event, date, severity, asleep/awake state, activity duration, recovery duration, description, video file reference, and notes.
+For each reviewed section, set clip start/end, choose whether a seizure is detected (`Yes`, `No`, or `Possible`), document the pig or pen zone, add optional detection tags/notes, and export the CSV. Crop coordinates are stored as `x,y,width,height` pixels.
 
 On this Mac, double-click `Open Pig Annotator.command` to open the tool in Chrome.
 
@@ -23,19 +23,23 @@ The example folder hint is:
 
 `/Volumes/INCR-SFARI_behaviour/Projects/CDKL5_Pigs/Pigs/Pig Videos/Videos up to 10th March/All up to Jan 23/Litter 1- June- Nov 22/220711-220712/`
 
+## Clip Export
+
+The browser records the exact clip/crop information but cannot directly write cropped MP4 files to disk. Use either:
+
+- **Copy clip command** in the app for a single row.
+- `Export Clips From CSV.command` to batch-export `Yes` and `Possible` rows from an exported CSV.
+
+The batch helper runs `export_detection_clips.py`, which uses `ffmpeg`. Generated clips go into `exported_clips/` by default.
+
 ## Shortcuts
 
-The first nine shortcuts match the example seizure log options:
-
-- `1` Seizure observed
-- `2` Possible seizure
-- `3` Head / mouth movement
-- `4` Twitching / spasm
-- `5` Walking backwards
-- `6` Circling
-- `7` Fall / collapse
-- `8` Convulsion
-- `9` Recovery
+- `[` Set clip start
+- `]` Set clip end
+- `Y` Log seizure: Yes
+- `N` Log seizure: No
+- `?` Log seizure: Possible
+- `C` Copy clip export command
 
 Other shortcuts:
 
@@ -56,14 +60,22 @@ The exported CSV includes:
 - `logged_at_iso`
 - `video_time_seconds`
 - `video_time_hms`
-- `behavior`
-- `severity`
-- `description`
+- `mode`
+- `seizure_detected`
+- `clip_start_seconds`
+- `clip_end_seconds`
+- `clip_duration_seconds`
+- `clip_start_hms`
+- `clip_end_hms`
 - `asleep_awake`
-- `activity_duration_seconds`
-- `recovery_duration_seconds`
-- `note`
+- `pig_zone_label`
+- `crop_rect_xywh`
+- `detection_tags`
+- `detection_notes`
+- `output_clip_file`
+- `ffmpeg_command`
 - `source_path`
+- `common_video_folder`
 - `video_file`
 - `video_size_bytes`
 - `video_duration_seconds`
