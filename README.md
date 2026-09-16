@@ -11,6 +11,10 @@ Local browser tool for **Mode 1: Seizure Detection**. Classification/severity sc
 
 Use `x,y,width,height` for crop rectangles. Paste the external-drive folder into **Common video folder** when you want `/Volumes/...` paths preserved.
 
+## Viewing Tracker
+
+Queue a folder, then **Build tracker from queued files**. It tracks the selected start file back 1 week. Filename text like `watched` is ignored; only UI marks count.
+
 ## Clips
 
 Browsers cannot directly write cropped MP4s. Use:
