@@ -1,0 +1,922 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pig Video Behavior Annotator</title>
+  <style>
+    :root {
+      --bg: #f6f4ef;
+      --panel: #ffffff;
+      --ink: #1d2320;
+      --muted: #65716b;
+      --line: #d9ded8;
+      --green: #1f6f58;
+      --green-soft: #e0f0e9;
+      --blue: #295f8d;
+      --gold: #ad7b24;
+      --red: #b94e42;
+      --shadow: 0 12px 28px rgba(30, 42, 36, 0.12);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+    }
+
+    button,
+    input,
+    textarea,
+    select {
+      font: inherit;
+    }
+
+    button {
+      border: 1px solid var(--line);
+      background: var(--panel);
+      color: var(--ink);
+      min-height: 38px;
+      padding: 8px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    button:hover {
+      border-color: #aab5ae;
+    }
+
+    button.primary {
+      background: var(--green);
+      border-color: var(--green);
+      color: white;
+    }
+
+    button.danger {
+      color: var(--red);
+    }
+
+    button.small {
+      min-height: 30px;
+      padding: 5px 8px;
+      font-size: 13px;
+    }
+
+    label {
+      display: grid;
+      gap: 6px;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    input,
+    textarea,
+    select {
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 9px 10px;
+      background: #fff;
+      color: var(--ink);
+      min-width: 0;
+    }
+
+    textarea {
+      min-height: 72px;
+      resize: vertical;
+    }
+
+    .app {
+      min-height: 100vh;
+      display: grid;
+      grid-template-rows: auto 1fr;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.82);
+      backdrop-filter: blur(8px);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 18px;
+      letter-spacing: 0;
+    }
+
+    .header-actions,
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1.55fr) minmax(340px, 0.95fr);
+      gap: 16px;
+      padding: 16px;
+      max-width: 1500px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      box-shadow: var(--shadow);
+    }
+
+    .video-panel {
+      overflow: hidden;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      min-height: calc(100vh - 100px);
+    }
+
+    .video-toolbar,
+    .clip-info,
+    .side-section {
+      padding: 12px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .video-stage {
+      background: #101513;
+      display: grid;
+      align-items: center;
+      min-height: 420px;
+    }
+
+    video {
+      width: 100%;
+      max-height: calc(100vh - 260px);
+      background: #101513;
+      display: block;
+    }
+
+    .file-zone {
+      border: 1px dashed #9aa7a0;
+      border-radius: 8px;
+      padding: 12px;
+      display: grid;
+      gap: 8px;
+      background: #fbfbf7;
+    }
+
+    .file-zone strong {
+      font-size: 14px;
+    }
+
+    .file-zone span,
+    .subtle {
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      padding: 12px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .metric {
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 9px;
+      min-width: 0;
+      background: #fbfbf8;
+    }
+
+    .metric b {
+      display: block;
+      font-size: 20px;
+      line-height: 1.1;
+    }
+
+    .metric span {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .side {
+      display: grid;
+      gap: 16px;
+      align-content: start;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .behavior-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .behavior-grid button {
+      display: grid;
+      place-items: center;
+      text-align: center;
+      min-height: 54px;
+      font-weight: 800;
+    }
+
+    .behavior-grid button:nth-child(3n + 1) {
+      background: var(--green-soft);
+      border-color: #b8d4c8;
+    }
+
+    .behavior-grid button:nth-child(3n + 2) {
+      background: #e8f0f7;
+      border-color: #c6d6e3;
+    }
+
+    .behavior-grid button:nth-child(3n) {
+      background: #f6eddb;
+      border-color: #e4d2ad;
+    }
+
+    .table-wrap {
+      overflow: auto;
+      max-height: 360px;
+      border-top: 1px solid var(--line);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    th,
+    td {
+      padding: 8px;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      vertical-align: top;
+      white-space: nowrap;
+    }
+
+    th {
+      position: sticky;
+      top: 0;
+      background: #f8faf7;
+      z-index: 1;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    td.note {
+      white-space: normal;
+      min-width: 160px;
+    }
+
+    .kbd {
+      border: 1px solid #bdc7c0;
+      border-bottom-width: 2px;
+      border-radius: 4px;
+      padding: 0 5px;
+      font-size: 12px;
+      background: #fff;
+    }
+
+    .status {
+      padding: 10px 12px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .severity-guide {
+      display: grid;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .severity-guide div {
+      border-left: 3px solid var(--green);
+      padding-left: 8px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    @media (max-width: 980px) {
+      .layout {
+        grid-template-columns: 1fr;
+      }
+
+      .video-panel {
+        min-height: auto;
+      }
+    }
+
+    @media (max-width: 620px) {
+      header {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      .metrics,
+      .grid-2,
+      .grid-3,
+      .behavior-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div>
+        <h1>Pig Video Behavior Annotator</h1>
+        <div class="subtle">Timestamped clicks, clean CSV export, and progress tracking for long MP4 review sessions.</div>
+      </div>
+      <div class="header-actions">
+        <button id="exportCsv" class="primary" type="button">Export CSV</button>
+        <button id="saveSession" type="button">Save Session</button>
+        <button id="loadSession" type="button">Load Session</button>
+        <button id="clearAll" class="danger" type="button">Clear</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="panel video-panel">
+        <div class="video-toolbar">
+          <div class="file-zone" id="dropZone">
+            <strong>Choose or drop an MP4 video</strong>
+            <span>Select one video at a time. For full source context, paste the original path or folder details in the metadata fields.</span>
+            <input id="videoInput" type="file" accept="video/mp4,video/*">
+          </div>
+        </div>
+
+        <div class="video-stage">
+          <video id="video" controls preload="metadata"></video>
+        </div>
+
+        <div class="clip-info">
+          <div class="grid-2">
+            <label>
+              Original filepath or folder
+              <input id="sourcePath" placeholder="/Volumes/.../2022-07-11 13-46-54.mp4">
+            </label>
+            <label>
+              Reviewer
+              <input id="reviewer" placeholder="Your name or initials">
+            </label>
+            <label>
+              Animal / litter / group
+              <input id="animalId" placeholder="Litter 1, pig ID, pen, cohort">
+            </label>
+            <label>
+              Pig ID
+              <input id="pigId" placeholder="003, 021, pen/pig identifier">
+            </label>
+            <label>
+              Age at event
+              <input id="ageAtEvent" placeholder="42.3w, 26w, unknown">
+            </label>
+            <label>
+              Event date
+              <input id="eventDate" type="date">
+            </label>
+            <label>
+              Session label
+              <input id="sessionLabel" placeholder="Scan 1, morning review, follow-up">
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <aside class="side">
+        <section class="panel">
+          <div class="metrics">
+            <div class="metric"><b id="eventCount">0</b><span>events</span></div>
+            <div class="metric"><b id="minutesDone">0</b><span>minutes viewed</span></div>
+            <div class="metric"><b id="clipProgress">0%</b><span>clip progress</span></div>
+            <div class="metric"><b id="streakCount">0</b><span>session points</span></div>
+          </div>
+          <div class="side-section">
+            <div class="row">
+              <button id="back5" type="button">-5s</button>
+              <button id="playPause" class="primary" type="button">Play</button>
+              <button id="forward5" type="button">+5s</button>
+              <button id="speedDown" type="button">Speed -</button>
+              <button id="speedUp" type="button">Speed +</button>
+              <span class="subtle" id="timeReadout">00:00 / 00:00 at 1.00x</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="side-section">
+            <div class="grid-2">
+              <label>
+                Severity
+                <select id="severity">
+                  <option value="">Not scored</option>
+                  <option>Mild</option>
+                  <option>Moderate</option>
+                  <option>Severe</option>
+                  <option>Unclear</option>
+                </select>
+              </label>
+              <label>
+                Asleep / awake
+                <select id="sleepState">
+                  <option value="">Unknown</option>
+                  <option>Asleep</option>
+                  <option>Awake</option>
+                  <option>Transition / unclear</option>
+                </select>
+              </label>
+            </div>
+            <div class="grid-2" style="margin-top: 10px;">
+              <label>
+                Activity duration (seconds)
+                <input id="activityDuration" inputmode="decimal" placeholder="120, 300, unsure">
+              </label>
+              <label>
+                Recovery duration (seconds)
+                <input id="recoveryDuration" inputmode="decimal" placeholder="60, hard to tell">
+              </label>
+            </div>
+            <label style="margin-top: 10px;">
+              Description for next click
+              <textarea id="description" placeholder="Observed sequence: freezes, walks backwards, circles, falls, convulsions, head/mouth movement, recovery behavior"></textarea>
+            </label>
+            <label style="margin-top: 10px;">
+              Notes for next click
+              <textarea id="note" placeholder="Context: farmer in, lights just on, feeding time, other pigs interfering, uncertainty"></textarea>
+            </label>
+          </div>
+          <div class="side-section">
+            <div class="behavior-grid" id="behaviorButtons"></div>
+            <div class="severity-guide">
+              <div><b>Mild:</b> subtle twitching/spasm; standing or walking not impaired.</div>
+              <div><b>Moderate:</b> stumbling, impaired walking or standing, circling, or walking backwards.</div>
+              <div><b>Severe:</b> fall to ground, full-body convulsions, shaking, or jerking limbs.</div>
+            </div>
+          </div>
+          <div class="status">
+            Shortcuts: number keys log the first nine behaviors, <span class="kbd">space</span> play/pause, <span class="kbd">z</span> undo.
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="side-section">
+            <div class="row">
+              <strong>Events</strong>
+              <button id="undo" class="small" type="button">Undo last</button>
+              <button id="copyCsv" class="small" type="button">Copy CSV</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Time</th>
+                  <th>Behavior</th>
+                  <th>Severity</th>
+                  <th>Note</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="eventRows"></tbody>
+            </table>
+          </div>
+          <div class="status" id="status">Ready.</div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <script>
+    const behaviors = [
+      "Seizure observed",
+      "Possible seizure",
+      "Head / mouth movement",
+      "Twitching / spasm",
+      "Walking backwards",
+      "Circling",
+      "Fall / collapse",
+      "Convulsion",
+      "Recovery",
+      "Feeding",
+      "Drinking",
+      "Walking",
+      "Resting",
+      "Social contact",
+      "Aggression",
+      "Other / flag"
+    ];
+
+    const state = {
+      events: [],
+      videoName: "",
+      videoSize: "",
+      duration: 0,
+      maxViewed: 0,
+      points: 0
+    };
+
+    const els = {
+      videoInput: document.getElementById("videoInput"),
+      video: document.getElementById("video"),
+      sourcePath: document.getElementById("sourcePath"),
+      reviewer: document.getElementById("reviewer"),
+      animalId: document.getElementById("animalId"),
+      pigId: document.getElementById("pigId"),
+      ageAtEvent: document.getElementById("ageAtEvent"),
+      eventDate: document.getElementById("eventDate"),
+      sessionLabel: document.getElementById("sessionLabel"),
+      severity: document.getElementById("severity"),
+      sleepState: document.getElementById("sleepState"),
+      activityDuration: document.getElementById("activityDuration"),
+      recoveryDuration: document.getElementById("recoveryDuration"),
+      description: document.getElementById("description"),
+      note: document.getElementById("note"),
+      behaviorButtons: document.getElementById("behaviorButtons"),
+      eventRows: document.getElementById("eventRows"),
+      eventCount: document.getElementById("eventCount"),
+      minutesDone: document.getElementById("minutesDone"),
+      clipProgress: document.getElementById("clipProgress"),
+      streakCount: document.getElementById("streakCount"),
+      timeReadout: document.getElementById("timeReadout"),
+      status: document.getElementById("status"),
+      dropZone: document.getElementById("dropZone")
+    };
+
+    function pad(value) {
+      return String(Math.floor(value)).padStart(2, "0");
+    }
+
+    function formatTime(seconds) {
+      if (!Number.isFinite(seconds)) return "00:00";
+      const h = Math.floor(seconds / 3600);
+      const m = Math.floor((seconds % 3600) / 60);
+      const s = Math.floor(seconds % 60);
+      return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+    }
+
+    function csvSafe(value) {
+      const text = String(value ?? "");
+      return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+    }
+
+    function metadata() {
+      return {
+        source_path: els.sourcePath.value.trim(),
+        video_file: state.videoName,
+        video_size_bytes: state.videoSize,
+        video_duration_seconds: state.duration ? state.duration.toFixed(3) : "",
+        reviewer: els.reviewer.value.trim(),
+        animal_id: els.animalId.value.trim(),
+        pig_id: els.pigId.value.trim(),
+        age_at_event: els.ageAtEvent.value.trim(),
+        event_date: els.eventDate.value,
+        session_label: els.sessionLabel.value.trim()
+      };
+    }
+
+    function pendingFields() {
+      return {
+        severity: els.severity.value,
+        sleepState: els.sleepState.value,
+        activityDuration: els.activityDuration.value.trim(),
+        recoveryDuration: els.recoveryDuration.value.trim(),
+        description: els.description.value,
+        note: els.note.value
+      };
+    }
+
+    function makeCsv() {
+      const meta = metadata();
+      const headers = [
+        "event_index",
+        "logged_at_iso",
+        "video_time_seconds",
+        "video_time_hms",
+        "behavior",
+        "severity",
+        "description",
+        "asleep_awake",
+        "activity_duration_seconds",
+        "recovery_duration_seconds",
+        "note",
+        "source_path",
+        "video_file",
+        "video_size_bytes",
+        "video_duration_seconds",
+        "reviewer",
+        "animal_id",
+        "pig_id",
+        "age_at_event",
+        "event_date",
+        "session_label"
+      ];
+      const rows = state.events.map((event, index) => ({
+        event_index: index + 1,
+        logged_at_iso: event.loggedAt,
+        video_time_seconds: event.time.toFixed(3),
+        video_time_hms: formatTime(event.time),
+        behavior: event.behavior,
+        severity: event.severity,
+        description: event.description,
+        asleep_awake: event.sleepState,
+        activity_duration_seconds: event.activityDuration,
+        recovery_duration_seconds: event.recoveryDuration,
+        note: event.note,
+        ...meta
+      }));
+      return [
+        headers.join(","),
+        ...rows.map(row => headers.map(key => csvSafe(row[key])).join(","))
+      ].join("\n");
+    }
+
+    function renderButtons() {
+      els.behaviorButtons.innerHTML = "";
+      behaviors.forEach((behavior, index) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = `${index + 1}. ${behavior}`;
+        button.addEventListener("click", () => logEvent(behavior));
+        els.behaviorButtons.appendChild(button);
+      });
+    }
+
+    function renderEvents() {
+      els.eventRows.innerHTML = "";
+      state.events.slice().reverse().forEach((event, reverseIndex) => {
+        const index = state.events.length - reverseIndex;
+        const row = document.createElement("tr");
+        row.innerHTML = `
+          <td>${index}</td>
+          <td>${formatTime(event.time)}</td>
+          <td>${event.behavior}</td>
+          <td>${event.severity || ""}</td>
+          <td class="note">${event.note ? escapeHtml(event.note) : ""}</td>
+          <td><button class="small danger" type="button" data-delete="${index - 1}">Delete</button></td>
+        `;
+        els.eventRows.appendChild(row);
+      });
+      els.eventRows.querySelectorAll("[data-delete]").forEach(button => {
+        button.addEventListener("click", () => {
+          state.events.splice(Number(button.dataset.delete), 1);
+          update("Deleted event.");
+        });
+      });
+    }
+
+    function escapeHtml(text) {
+      return String(text).replace(/[&<>"']/g, char => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#039;"
+      }[char]));
+    }
+
+    function update(message) {
+      state.duration = Number.isFinite(els.video.duration) ? els.video.duration : state.duration;
+      state.maxViewed = Math.max(state.maxViewed, els.video.currentTime || 0);
+      const progress = state.duration ? Math.min(100, (state.maxViewed / state.duration) * 100) : 0;
+      els.eventCount.textContent = state.events.length;
+      els.minutesDone.textContent = Math.floor(state.maxViewed / 60);
+      els.clipProgress.textContent = `${Math.round(progress)}%`;
+      els.streakCount.textContent = state.points;
+      els.timeReadout.textContent = `${formatTime(els.video.currentTime)} / ${formatTime(state.duration)} at ${els.video.playbackRate.toFixed(2)}x`;
+      renderEvents();
+      if (message) els.status.textContent = message;
+      saveDraft();
+    }
+
+    function logEvent(behavior) {
+      const event = {
+        time: els.video.currentTime || 0,
+        behavior,
+        severity: els.severity.value,
+        sleepState: els.sleepState.value,
+        activityDuration: els.activityDuration.value.trim(),
+        recoveryDuration: els.recoveryDuration.value.trim(),
+        description: els.description.value.trim(),
+        note: els.note.value.trim(),
+        loggedAt: new Date().toISOString()
+      };
+      state.events.push(event);
+      state.points += 10;
+      els.description.value = "";
+      els.note.value = "";
+      update(`Logged ${behavior} at ${formatTime(event.time)}.`);
+    }
+
+    function loadVideo(file) {
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      els.video.src = url;
+      state.videoName = file.name;
+      state.videoSize = file.size;
+      state.duration = 0;
+      state.maxViewed = 0;
+      els.sourcePath.value = els.sourcePath.value || file.name;
+      update(`Loaded ${file.name}.`);
+    }
+
+    function downloadCsv() {
+      const csv = makeCsv();
+      const base = (state.videoName || "pig-video-annotations").replace(/\.[^.]+$/, "");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = `${base}-annotations.csv`;
+      link.click();
+      URL.revokeObjectURL(link.href);
+      update("CSV exported.");
+    }
+
+    async function copyCsv() {
+      await navigator.clipboard.writeText(makeCsv());
+      update("CSV copied to clipboard.");
+    }
+
+    function saveDraft() {
+      const draft = {
+        state,
+        fields: metadata(),
+        pending: pendingFields()
+      };
+      localStorage.setItem("pigVideoAnnotatorDraft", JSON.stringify(draft));
+    }
+
+    function loadDraft() {
+      const draft = JSON.parse(localStorage.getItem("pigVideoAnnotatorDraft") || "null");
+      if (!draft) {
+        update("No saved session found.");
+        return;
+      }
+      Object.assign(state, draft.state || {});
+      els.sourcePath.value = draft.fields?.source_path || "";
+      els.reviewer.value = draft.fields?.reviewer || "";
+      els.animalId.value = draft.fields?.animal_id || "";
+      els.pigId.value = draft.fields?.pig_id || "";
+      els.ageAtEvent.value = draft.fields?.age_at_event || "";
+      els.eventDate.value = draft.fields?.event_date || "";
+      els.sessionLabel.value = draft.fields?.session_label || "";
+      els.severity.value = draft.pending?.severity || "";
+      els.sleepState.value = draft.pending?.sleepState || "";
+      els.activityDuration.value = draft.pending?.activityDuration || "";
+      els.recoveryDuration.value = draft.pending?.recoveryDuration || "";
+      els.description.value = draft.pending?.description || "";
+      els.note.value = draft.pending?.note || "";
+      update("Loaded saved annotations. Re-select the video file to continue playback.");
+    }
+
+    function clearAll() {
+      const ok = confirm("Clear all annotations and metadata in this browser session?");
+      if (!ok) return;
+      state.events = [];
+      state.videoName = "";
+      state.videoSize = "";
+      state.duration = 0;
+      state.maxViewed = 0;
+      state.points = 0;
+      els.video.removeAttribute("src");
+      els.video.load();
+      [
+        els.sourcePath,
+        els.reviewer,
+        els.animalId,
+        els.pigId,
+        els.ageAtEvent,
+        els.eventDate,
+        els.sessionLabel,
+        els.severity,
+        els.sleepState,
+        els.activityDuration,
+        els.recoveryDuration,
+        els.description,
+        els.note
+      ].forEach(input => input.value = "");
+      localStorage.removeItem("pigVideoAnnotatorDraft");
+      update("Cleared.");
+    }
+
+    els.videoInput.addEventListener("change", event => loadVideo(event.target.files[0]));
+    els.video.addEventListener("loadedmetadata", () => update("Video metadata loaded."));
+    els.video.addEventListener("timeupdate", () => update());
+    els.video.addEventListener("ratechange", () => update());
+    [
+      "sourcePath",
+      "reviewer",
+      "animalId",
+      "pigId",
+      "ageAtEvent",
+      "eventDate",
+      "sessionLabel",
+      "severity",
+      "sleepState",
+      "activityDuration",
+      "recoveryDuration",
+      "description",
+      "note"
+    ].forEach(id => {
+      els[id].addEventListener("input", saveDraft);
+    });
+
+    document.getElementById("exportCsv").addEventListener("click", downloadCsv);
+    document.getElementById("copyCsv").addEventListener("click", copyCsv);
+    document.getElementById("saveSession").addEventListener("click", () => {
+      saveDraft();
+      update("Session saved in this browser.");
+    });
+    document.getElementById("loadSession").addEventListener("click", loadDraft);
+    document.getElementById("clearAll").addEventListener("click", clearAll);
+    document.getElementById("undo").addEventListener("click", () => {
+      const removed = state.events.pop();
+      if (removed) state.points = Math.max(0, state.points - 10);
+      update(removed ? "Undid last event." : "No events to undo.");
+    });
+    document.getElementById("playPause").addEventListener("click", () => {
+      els.video.paused ? els.video.play() : els.video.pause();
+    });
+    document.getElementById("back5").addEventListener("click", () => {
+      els.video.currentTime = Math.max(0, els.video.currentTime - 5);
+    });
+    document.getElementById("forward5").addEventListener("click", () => {
+      els.video.currentTime = Math.min(els.video.duration || Infinity, els.video.currentTime + 5);
+    });
+    document.getElementById("speedDown").addEventListener("click", () => {
+      els.video.playbackRate = Math.max(0.25, els.video.playbackRate - 0.25);
+    });
+    document.getElementById("speedUp").addEventListener("click", () => {
+      els.video.playbackRate = Math.min(4, els.video.playbackRate + 0.25);
+    });
+
+    ["dragenter", "dragover"].forEach(type => {
+      els.dropZone.addEventListener(type, event => {
+        event.preventDefault();
+        els.dropZone.style.borderColor = "#1f6f58";
+      });
+    });
+    ["dragleave", "drop"].forEach(type => {
+      els.dropZone.addEventListener(type, event => {
+        event.preventDefault();
+        els.dropZone.style.borderColor = "";
+      });
+    });
+    els.dropZone.addEventListener("drop", event => loadVideo(event.dataTransfer.files[0]));
+
+    document.addEventListener("keydown", event => {
+      const active = document.activeElement;
+      const isTyping = active && ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName);
+      if (isTyping) return;
+      if (event.key >= "1" && event.key <= "9") {
+        logEvent(behaviors[Number(event.key) - 1]);
+      }
+      if (event.key === " ") {
+        event.preventDefault();
+        els.video.paused ? els.video.play() : els.video.pause();
+      }
+      if (event.key.toLowerCase() === "z") {
+        state.events.pop();
+        state.points = Math.max(0, state.points - 10);
+        update("Undid last event.");
+      }
+    });
+
+    renderButtons();
+    update();
+  </script>
+</body>
+</html>
