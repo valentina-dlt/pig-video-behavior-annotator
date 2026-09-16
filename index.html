@@ -67,6 +67,11 @@
       font-size: 13px;
     }
 
+    button[aria-pressed="true"] {
+      background: var(--green-soft);
+      border-color: #9fc7b7;
+    }
+
     label {
       display: grid;
       gap: 6px;
@@ -242,6 +247,10 @@
       gap: 8px;
     }
 
+    .behavior-grid.hidden {
+      display: none;
+    }
+
     .behavior-grid button {
       display: grid;
       place-items: center;
@@ -315,6 +324,41 @@
       font-size: 13px;
     }
 
+    .queue-list {
+      display: grid;
+      gap: 6px;
+      max-height: 92px;
+      overflow: auto;
+      padding-top: 4px;
+    }
+
+    .queue-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 6px 8px;
+      background: #fff;
+      font-size: 13px;
+    }
+
+    .shortcut-key {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+      margin-top: 10px;
+    }
+
+    .shortcut-key div {
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 7px;
+      background: #fbfbf8;
+      font-size: 13px;
+    }
+
     .severity-guide {
       display: grid;
       gap: 8px;
@@ -326,6 +370,36 @@
       padding-left: 8px;
       color: var(--muted);
       font-size: 13px;
+    }
+
+    @media print {
+      header,
+      .video-panel,
+      .metrics,
+      .side-section:not(.printable),
+      .table-wrap,
+      #status {
+        display: none !important;
+      }
+
+      body {
+        background: white;
+      }
+
+      .layout,
+      .side {
+        display: block;
+        padding: 0;
+      }
+
+      .panel {
+        box-shadow: none;
+        border: 0;
+      }
+
+      .shortcut-key {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
     }
 
     @media (max-width: 980px) {
@@ -373,8 +447,17 @@
         <div class="video-toolbar">
           <div class="file-zone" id="dropZone">
             <strong>Choose or drop an MP4 video</strong>
-            <span>Select one video at a time. For full source context, paste the original path or folder details in the metadata fields.</span>
-            <input id="videoInput" type="file" accept="video/mp4,video/*">
+            <span>Drag MP4s from Finder, choose one video, or choose a folder from the external drive to build a review queue.</span>
+            <div class="row">
+              <input id="videoInput" type="file" accept="video/mp4,video/*" multiple>
+              <input id="folderInput" type="file" accept="video/mp4,video/*" webkitdirectory multiple>
+            </div>
+            <div class="row">
+              <button id="prevVideo" class="small" type="button">Previous video</button>
+              <button id="nextVideo" class="small" type="button">Next video</button>
+              <span class="subtle" id="queueStatus">No videos queued.</span>
+            </div>
+            <div class="queue-list" id="queueList"></div>
           </div>
         </div>
 
@@ -387,6 +470,13 @@
             <label>
               Original filepath or folder
               <input id="sourcePath" placeholder="/Volumes/.../2022-07-11 13-46-54.mp4">
+            </label>
+            <label>
+              Common video folder
+              <input id="commonFolder" list="folderHints" placeholder="/Volumes/INCR-SFARI_behaviour/Projects/CDKL5_Pigs/...">
+              <datalist id="folderHints">
+                <option value="/Volumes/INCR-SFARI_behaviour/Projects/CDKL5_Pigs/Pigs/Pig Videos/Videos up to 10th March/All up to Jan 23/Litter 1- June- Nov 22/220711-220712/"></option>
+              </datalist>
             </label>
             <label>
               Reviewer
@@ -479,6 +569,10 @@
             </label>
           </div>
           <div class="side-section">
+            <div class="row" style="margin-bottom: 8px;">
+              <button id="toggleButtons" type="button" aria-pressed="true">Hide buttons</button>
+              <button id="printKey" type="button">Print shortcut key</button>
+            </div>
             <div class="behavior-grid" id="behaviorButtons"></div>
             <div class="severity-guide">
               <div><b>Mild:</b> subtle twitching/spasm; standing or walking not impaired.</div>
@@ -487,7 +581,19 @@
             </div>
           </div>
           <div class="status">
-            Shortcuts: number keys log the first nine behaviors, <span class="kbd">space</span> play/pause, <span class="kbd">z</span> undo.
+            Shortcuts: <span class="kbd">1</span>-<span class="kbd">9</span> log example-file event options, <span class="kbd">space</span> play/pause, arrows scrub, <span class="kbd">z</span> undo.
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="side-section printable">
+            <strong>Printable Shortcut Key</strong>
+            <div class="shortcut-key" id="shortcutKey"></div>
+            <div class="severity-guide">
+              <div><b>Mild:</b> subtle twitching/spasm; walking or standing not impaired.</div>
+              <div><b>Moderate:</b> stumbling, impaired walking/standing, circling, or walking backwards.</div>
+              <div><b>Severe:</b> fall, full-body convulsions, shaking, or jerking limbs.</div>
+            </div>
           </div>
         </section>
 
@@ -551,8 +657,10 @@
 
     const els = {
       videoInput: document.getElementById("videoInput"),
+      folderInput: document.getElementById("folderInput"),
       video: document.getElementById("video"),
       sourcePath: document.getElementById("sourcePath"),
+      commonFolder: document.getElementById("commonFolder"),
       reviewer: document.getElementById("reviewer"),
       animalId: document.getElementById("animalId"),
       pigId: document.getElementById("pigId"),
@@ -566,6 +674,9 @@
       description: document.getElementById("description"),
       note: document.getElementById("note"),
       behaviorButtons: document.getElementById("behaviorButtons"),
+      shortcutKey: document.getElementById("shortcutKey"),
+      queueList: document.getElementById("queueList"),
+      queueStatus: document.getElementById("queueStatus"),
       eventRows: document.getElementById("eventRows"),
       eventCount: document.getElementById("eventCount"),
       minutesDone: document.getElementById("minutesDone"),
@@ -575,6 +686,9 @@
       status: document.getElementById("status"),
       dropZone: document.getElementById("dropZone")
     };
+
+    let videoQueue = [];
+    let currentQueueIndex = -1;
 
     function pad(value) {
       return String(Math.floor(value)).padStart(2, "0");
@@ -596,6 +710,7 @@
     function metadata() {
       return {
         source_path: els.sourcePath.value.trim(),
+        common_video_folder: els.commonFolder.value.trim(),
         video_file: state.videoName,
         video_size_bytes: state.videoSize,
         video_duration_seconds: state.duration ? state.duration.toFixed(3) : "",
@@ -634,6 +749,7 @@
         "recovery_duration_seconds",
         "note",
         "source_path",
+        "common_video_folder",
         "video_file",
         "video_size_bytes",
         "video_duration_seconds",
@@ -666,13 +782,77 @@
 
     function renderButtons() {
       els.behaviorButtons.innerHTML = "";
+      els.shortcutKey.innerHTML = "";
       behaviors.forEach((behavior, index) => {
         const button = document.createElement("button");
         button.type = "button";
         button.textContent = `${index + 1}. ${behavior}`;
         button.addEventListener("click", () => logEvent(behavior));
         els.behaviorButtons.appendChild(button);
+        if (index < 9) {
+          const key = document.createElement("div");
+          key.innerHTML = `<b>${index + 1}</b> ${behavior}`;
+          els.shortcutKey.appendChild(key);
+        }
       });
+      [
+        ["Space", "Play / pause"],
+        ["Left", "Back 5 seconds"],
+        ["Right", "Forward 5 seconds"],
+        ["Z", "Undo last event"],
+        ["B", "Show / hide buttons"],
+        ["P", "Print shortcut key"]
+      ].forEach(([keyName, action]) => {
+        const item = document.createElement("div");
+        item.innerHTML = `<b>${keyName}</b> ${action}`;
+        els.shortcutKey.appendChild(item);
+      });
+    }
+
+    function renderQueue() {
+      els.queueList.innerHTML = "";
+      const total = videoQueue.length;
+      els.queueStatus.textContent = total ? `${currentQueueIndex + 1 || 1} of ${total} videos queued.` : "No videos queued.";
+      videoQueue.slice(0, 50).forEach((item, index) => {
+        const row = document.createElement("div");
+        row.className = "queue-item";
+        row.innerHTML = `<span>${index === currentQueueIndex ? "Now: " : ""}${escapeHtml(item.path || item.file.name)}</span>`;
+        const button = document.createElement("button");
+        button.className = "small";
+        button.type = "button";
+        button.textContent = "Load";
+        button.addEventListener("click", () => loadQueuedVideo(index));
+        row.appendChild(button);
+        els.queueList.appendChild(row);
+      });
+      if (total > 50) {
+        const row = document.createElement("div");
+        row.className = "subtle";
+        row.textContent = `${total - 50} more videos queued.`;
+        els.queueList.appendChild(row);
+      }
+    }
+
+    function queueFiles(files) {
+      const videos = Array.from(files).filter(file => file.type.startsWith("video/") || /\.mp4$/i.test(file.name));
+      if (!videos.length) {
+        update("No video files found.");
+        return;
+      }
+      videoQueue = videos.map(file => ({
+        file,
+        path: file.webkitRelativePath || file.name
+      }));
+      currentQueueIndex = 0;
+      loadQueuedVideo(0);
+      renderQueue();
+    }
+
+    function loadQueuedVideo(index) {
+      if (!videoQueue[index]) return;
+      currentQueueIndex = index;
+      loadVideo(videoQueue[index].file, videoQueue[index].path);
+      renderQueue();
     }
 
     function renderEvents() {
@@ -741,7 +921,7 @@
       update(`Logged ${behavior} at ${formatTime(event.time)}.`);
     }
 
-    function loadVideo(file) {
+    function loadVideo(file, pathHint = "") {
       if (!file) return;
       const url = URL.createObjectURL(file);
       els.video.src = url;
@@ -749,7 +929,9 @@
       state.videoSize = file.size;
       state.duration = 0;
       state.maxViewed = 0;
-      els.sourcePath.value = els.sourcePath.value || file.name;
+      const folder = els.commonFolder.value.trim();
+      const browserPath = pathHint || file.webkitRelativePath || file.name;
+      els.sourcePath.value = folder && !browserPath.startsWith("/") ? `${folder.replace(/\/?$/, "/")}${browserPath}` : browserPath;
       update(`Loaded ${file.name}.`);
     }
 
@@ -787,6 +969,7 @@
       }
       Object.assign(state, draft.state || {});
       els.sourcePath.value = draft.fields?.source_path || "";
+      els.commonFolder.value = draft.fields?.common_video_folder || "";
       els.reviewer.value = draft.fields?.reviewer || "";
       els.animalId.value = draft.fields?.animal_id || "";
       els.pigId.value = draft.fields?.pig_id || "";
@@ -815,6 +998,7 @@
       els.video.load();
       [
         els.sourcePath,
+        els.commonFolder,
         els.reviewer,
         els.animalId,
         els.pigId,
@@ -832,12 +1016,14 @@
       update("Cleared.");
     }
 
-    els.videoInput.addEventListener("change", event => loadVideo(event.target.files[0]));
+    els.videoInput.addEventListener("change", event => queueFiles(event.target.files));
+    els.folderInput.addEventListener("change", event => queueFiles(event.target.files));
     els.video.addEventListener("loadedmetadata", () => update("Video metadata loaded."));
     els.video.addEventListener("timeupdate", () => update());
     els.video.addEventListener("ratechange", () => update());
     [
       "sourcePath",
+      "commonFolder",
       "reviewer",
       "animalId",
       "pigId",
@@ -856,6 +1042,13 @@
 
     document.getElementById("exportCsv").addEventListener("click", downloadCsv);
     document.getElementById("copyCsv").addEventListener("click", copyCsv);
+    document.getElementById("toggleButtons").addEventListener("click", () => {
+      const hidden = els.behaviorButtons.classList.toggle("hidden");
+      document.getElementById("toggleButtons").textContent = hidden ? "Show buttons" : "Hide buttons";
+      document.getElementById("toggleButtons").setAttribute("aria-pressed", String(!hidden));
+      update(hidden ? "Behavior buttons hidden. Shortcuts still work." : "Behavior buttons visible.");
+    });
+    document.getElementById("printKey").addEventListener("click", () => window.print());
     document.getElementById("saveSession").addEventListener("click", () => {
       saveDraft();
       update("Session saved in this browser.");
@@ -882,6 +1075,12 @@
     document.getElementById("speedUp").addEventListener("click", () => {
       els.video.playbackRate = Math.min(4, els.video.playbackRate + 0.25);
     });
+    document.getElementById("prevVideo").addEventListener("click", () => {
+      if (currentQueueIndex > 0) loadQueuedVideo(currentQueueIndex - 1);
+    });
+    document.getElementById("nextVideo").addEventListener("click", () => {
+      if (currentQueueIndex < videoQueue.length - 1) loadQueuedVideo(currentQueueIndex + 1);
+    });
 
     ["dragenter", "dragover"].forEach(type => {
       els.dropZone.addEventListener(type, event => {
@@ -895,7 +1094,7 @@
         els.dropZone.style.borderColor = "";
       });
     });
-    els.dropZone.addEventListener("drop", event => loadVideo(event.dataTransfer.files[0]));
+    els.dropZone.addEventListener("drop", event => queueFiles(event.dataTransfer.files));
 
     document.addEventListener("keydown", event => {
       const active = document.activeElement;
@@ -913,9 +1112,22 @@
         state.points = Math.max(0, state.points - 10);
         update("Undid last event.");
       }
+      if (event.key === "ArrowLeft") {
+        els.video.currentTime = Math.max(0, els.video.currentTime - 5);
+      }
+      if (event.key === "ArrowRight") {
+        els.video.currentTime = Math.min(els.video.duration || Infinity, els.video.currentTime + 5);
+      }
+      if (event.key.toLowerCase() === "b") {
+        document.getElementById("toggleButtons").click();
+      }
+      if (event.key.toLowerCase() === "p") {
+        window.print();
+      }
     });
 
     renderButtons();
+    renderQueue();
     update();
   </script>
 </body>
