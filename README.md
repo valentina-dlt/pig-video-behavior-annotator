@@ -15,6 +15,8 @@ Use `x,y,width,height` for crop rectangles. Paste the external-drive folder into
 
 Queue a folder, then **Build tracker from queued files**. It tracks the selected start file back 1 week. Filename text like `watched` is ignored; only UI **finished** marks count.
 
+Coverage turns green only if queued files reach the required start timestamp and have no >45 minute gaps.
+
 ## Clips
 
 Browsers cannot directly write cropped MP4s. Use:

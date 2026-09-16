@@ -393,6 +393,28 @@
       color: var(--muted);
     }
 
+    .coverage-box {
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 8px;
+      margin-top: 8px;
+      background: #fbfbf8;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .coverage-box.ok {
+      border-color: #9fc7b7;
+      background: var(--green-soft);
+      color: var(--green);
+    }
+
+    .coverage-box.warn {
+      border-color: #e0bf7d;
+      background: #fff7e5;
+      color: #7a5518;
+    }
+
     .shortcut-key {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -541,6 +563,7 @@
             <button id="exportTrackerCsv" type="button">Export tracker CSV</button>
             <span class="subtle" id="trackerSummary">Tracker empty.</span>
           </div>
+          <div class="coverage-box" id="coverageStatus">Coverage not checked.</div>
           <div class="tracker-list" id="trackerList"></div>
         </div>
 
@@ -791,6 +814,7 @@
       trackerStartFile: document.getElementById("trackerStartFile"),
       trackerDays: document.getElementById("trackerDays"),
       trackerSummary: document.getElementById("trackerSummary"),
+      coverageStatus: document.getElementById("coverageStatus"),
       trackerList: document.getElementById("trackerList"),
       eventRows: document.getElementById("eventRows"),
       eventCount: document.getElementById("eventCount"),
@@ -1045,10 +1069,55 @@
       update(`Tracker built with ${trackerRows.length} videos. Filename "watched" text was ignored.`);
     }
 
+    function analyzeTrackerCoverage() {
+      const startDate = parseVideoDate(els.trackerStartFile.value);
+      if (!startDate || !trackerRows.length) {
+        return {
+          ok: false,
+          text: "Coverage not checked."
+        };
+      }
+      const days = Number(els.trackerDays.value || 7);
+      const requiredStart = new Date(startDate.getTime() - days * 24 * 60 * 60 * 1000);
+      const earliest = trackerRows[0].timestamp;
+      const latest = trackerRows[trackerRows.length - 1].timestamp;
+      const reachesBack = earliest <= requiredStart;
+      const reachesStart = latest <= startDate && latest >= new Date(startDate.getTime() - 60 * 60 * 1000);
+      const gaps = [];
+      for (let index = 1; index < trackerRows.length; index += 1) {
+        const deltaMinutes = (trackerRows[index].timestamp - trackerRows[index - 1].timestamp) / 60000;
+        if (deltaMinutes > 45) {
+          gaps.push({
+            from: trackerRows[index - 1].timestamp,
+            to: trackerRows[index].timestamp,
+            minutes: deltaMinutes
+          });
+        }
+      }
+      const ok = reachesBack && reachesStart && gaps.length === 0;
+      const missingBackHours = Math.max(0, (earliest - requiredStart) / 3600000);
+      const gapText = gaps.length ? ` ${gaps.length} gap(s) over 45 min.` : " No large gaps.";
+      const reachText = reachesBack
+        ? `Earliest reaches required start (${formatDateTime(requiredStart)}).`
+        : `Needs ${missingBackHours.toFixed(1)} more hour(s) before earliest queued file.`;
+      return {
+        ok,
+        text: `${ok ? "Full window covered." : "Coverage incomplete."} ${reachText} Window: ${formatDateTime(requiredStart)} to ${formatDateTime(startDate)}.${gapText}`
+      };
+    }
+
+    function formatDateTime(date) {
+      if (!date) return "";
+      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+    }
+
     function renderTracker() {
       els.trackerList.innerHTML = "";
       const finishedCount = trackerRows.filter(row => trackerFinished[row.id]).length;
       els.trackerSummary.textContent = trackerRows.length ? `${finishedCount}/${trackerRows.length} finished by UI mark.` : "Tracker empty.";
+      const coverage = analyzeTrackerCoverage();
+      els.coverageStatus.className = `coverage-box ${coverage.ok ? "ok" : "warn"}`;
+      els.coverageStatus.textContent = coverage.text;
       trackerRows.forEach((row, index) => {
         const item = document.createElement("div");
         item.className = `tracker-item${trackerFinished[row.id] ? " done" : ""}`;
@@ -1091,12 +1160,15 @@
     }
 
     function exportTrackerCsv() {
-      const headers = ["index", "timestamp", "finished_by_ui", "finished_at_iso", "filename", "path"];
+      const coverage = analyzeTrackerCoverage();
+      const headers = ["index", "timestamp", "finished_by_ui", "finished_at_iso", "coverage_ok", "coverage_note", "filename", "path"];
       const rows = trackerRows.map((row, index) => [
         index + 1,
         row.timestamp ? row.timestamp.toISOString() : "",
         trackerFinished[row.id] ? "Yes" : "No",
         trackerFinished[row.id] || "",
+        coverage.ok ? "Yes" : "No",
+        coverage.text,
         row.filename,
         cleanWatchedName(row.path)
       ]);
