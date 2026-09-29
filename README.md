@@ -10,7 +10,7 @@ Local browser tool for **Mode 1: Seizure Detection**. Classification/severity sc
 4. Set clip start/end, choose `Yes`, `No`, or `Possible`, add pig/zone and notes.
 5. Export CSV.
 
-Videos are newest-first. Repeated timestamps are collapsed. Mark files finished in either the queue or tracker; playback completion also marks the current file.
+Videos are newest-first. Repeated timestamps are collapsed. Finishing a video removes it from the active list and loads the next unfinished file. Use **Show finished** to review completed files.
 
 Use `x,y,width,height` for crop rectangles. The network path is already preset.
 

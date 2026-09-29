@@ -569,7 +569,8 @@
             </div>
             <div class="row">
               <button id="prevVideo" class="small" type="button">Previous video</button>
-              <button id="nextVideo" class="small" type="button">Next video</button>
+              <button id="nextVideo" class="small" type="button">Next unfinished</button>
+              <button id="toggleFinished" class="small" type="button" aria-pressed="false">Show finished</button>
               <span class="subtle" id="queueStatus">No videos queued.</span>
             </div>
             <div class="queue-list" id="queueList"></div>
@@ -591,7 +592,7 @@
           </div>
           <div class="row" style="margin-top: 10px;">
             <button id="buildTracker" type="button">Build tracker from queued files</button>
-            <button id="markCurrentFinished" type="button">Mark current finished</button>
+            <button id="markCurrentFinished" type="button">Finish + next</button>
             <button id="nextUnfinished" type="button">Load next unfinished</button>
             <button id="exportTrackerCsv" type="button">Export tracker CSV</button>
             <span class="subtle" id="trackerSummary">Tracker empty.</span>
@@ -872,6 +873,7 @@
     let currentVideoUrl = "";
     let trackerRows = [];
     let trackerFinished = JSON.parse(localStorage.getItem("pigVideoTrackerFinished") || localStorage.getItem("pigVideoTrackerWatched") || "{}");
+    let showFinished = false;
     let lastAutosaveAt = 0;
     let lastAutosaveText = "";
 
@@ -1141,10 +1143,12 @@
       const previousScrollTop = els.queueList.scrollTop;
       els.queueList.innerHTML = "";
       const total = videoQueue.length;
-      els.queueStatus.textContent = total ? `${currentQueueIndex + 1 || 1} of ${total} videos queued.` : "No videos queued.";
+      const remaining = videoQueue.filter(item => !trackerFinished[videoIdentity(item.path || item.name || item.file?.name)]).length;
+      els.queueStatus.textContent = total ? `${remaining} remaining · ${total - remaining} finished` : "No videos queued.";
       videoQueue.forEach((item, index) => {
         const row = document.createElement("div");
         const id = videoIdentity(item.path || item.name || item.file?.name);
+        if (trackerFinished[id] && !showFinished) return;
         row.className = `queue-item${index === currentQueueIndex ? " current" : ""}${trackerFinished[id] ? " done" : ""}`;
         row.dataset.queueIndex = String(index);
         const checkbox = document.createElement("input");
@@ -1154,7 +1158,8 @@
         checkbox.title = "Finished";
         checkbox.addEventListener("change", () => {
           setVideoFinished(id, checkbox.checked);
-          update(checkbox.checked ? "Marked video finished." : "Removed finished mark.");
+          if (checkbox.checked && index === currentQueueIndex) loadNextUnfinished();
+          update(checkbox.checked ? "Finished; moved out of the remaining queue." : "Returned video to the remaining queue.");
         });
         row.innerHTML = `<span>${index === currentQueueIndex ? "Now: " : ""}${escapeHtml(cleanWatchedName(item.path || item.name || item.file?.name))}</span>`;
         const load = document.createElement("button");
@@ -1259,14 +1264,17 @@
       els.coverageStatus.className = `coverage-box ${coverage.ok ? "ok" : "warn"}`;
       els.coverageStatus.textContent = coverage.text;
       trackerRows.forEach((row, index) => {
+        if (trackerFinished[row.id] && !showFinished) return;
         const item = document.createElement("div");
         item.className = `tracker-item${trackerFinished[row.id] ? " done" : ""}`;
         const checkbox = document.createElement("input");
         checkbox.type = "checkbox";
         checkbox.checked = Boolean(trackerFinished[row.id]);
         checkbox.addEventListener("change", () => {
+          const queueIndex = videoQueue.findIndex(item => (item.id || item.path) === row.queueId);
           setVideoFinished(row.id, checkbox.checked);
-          update(checkbox.checked ? "Marked video finished." : "Removed finished mark.");
+          if (checkbox.checked && queueIndex === currentQueueIndex) loadNextUnfinished();
+          update(checkbox.checked ? "Finished; moved out of the remaining tracker." : "Returned video to the remaining tracker.");
         });
         const name = document.createElement("span");
         name.textContent = cleanWatchedName(row.path);
@@ -1294,7 +1302,8 @@
       }
       const id = videoIdentity(current.path || current.name || current.file?.name);
       setVideoFinished(id, true);
-      update("Marked current video finished.");
+      loadNextUnfinished();
+      update("Finished current video and loaded the next unfinished video.");
     }
 
     function setVideoFinished(id, finished) {
@@ -1704,7 +1713,7 @@
     els.video.addEventListener("ratechange", () => update());
     els.video.addEventListener("ended", () => {
       markCurrentFinished();
-      update("Playback ended; video marked finished.");
+      update("Playback ended; moved to the next unfinished video.");
     });
     [
       "sourcePath",
@@ -1775,7 +1784,14 @@
       if (currentQueueIndex > 0) loadQueuedVideo(currentQueueIndex - 1);
     });
     document.getElementById("nextVideo").addEventListener("click", () => {
-      if (currentQueueIndex < videoQueue.length - 1) loadQueuedVideo(currentQueueIndex + 1);
+      loadNextUnfinished();
+    });
+    document.getElementById("toggleFinished").addEventListener("click", event => {
+      showFinished = !showFinished;
+      event.currentTarget.textContent = showFinished ? "Hide finished" : "Show finished";
+      event.currentTarget.setAttribute("aria-pressed", String(showFinished));
+      renderQueue();
+      renderTracker();
     });
 
     ["dragenter", "dragover"].forEach(type => {
