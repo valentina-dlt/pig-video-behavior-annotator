@@ -51,6 +51,23 @@
       border-color: #aab5ae;
     }
 
+    .file-picker {
+      display: inline-flex;
+      align-items: center;
+      min-height: 38px;
+      padding: 8px 12px;
+      border: 1px solid var(--green);
+      border-radius: 6px;
+      background: var(--green);
+      color: white;
+      cursor: pointer;
+      font-weight: 700;
+    }
+
+    .file-picker input {
+      display: none;
+    }
+
     button.primary {
       background: var(--green);
       border-color: var(--green);
@@ -528,10 +545,13 @@
         <div class="video-toolbar">
           <div class="file-zone" id="dropZone">
             <strong>Load the one-week video set</strong>
-            <span>The network path and date window are preset. Use Choose folder to grant read access.</span>
+            <span>Select <b>Jan 23 onwards</b>. The app will load and filter the correct week automatically.</span>
             <div class="row">
               <input id="videoInput" type="file" accept="video/mp4,video/*" multiple>
-              <input id="folderInput" type="file" accept="video/mp4,video/*" webkitdirectory multiple>
+              <label class="file-picker">
+                Choose network folder
+                <input id="folderInput" type="file" accept="video/mp4,video/*" webkitdirectory multiple>
+              </label>
             </div>
             <div class="row">
               <button id="prevVideo" class="small" type="button">Previous video</button>
@@ -1196,7 +1216,7 @@
       const videos = Array.from(files).filter(file => file.type.startsWith("video/") || /\.mp4$/i.test(file.name));
       if (!videos.length) {
         update("No video files found.");
-        return;
+        return false;
       }
       videoQueue = videos.map(file => ({
         file,
@@ -1205,6 +1225,7 @@
       currentQueueIndex = 0;
       loadQueuedVideo(0);
       renderQueue();
+      return true;
     }
 
     function loadQueuedVideo(index) {
@@ -1455,7 +1476,9 @@
     }
 
     els.videoInput.addEventListener("change", event => queueFiles(event.target.files));
-    els.folderInput.addEventListener("change", event => queueFiles(event.target.files));
+    els.folderInput.addEventListener("change", event => {
+      if (queueFiles(event.target.files)) buildTracker();
+    });
     els.video.addEventListener("loadedmetadata", () => update("Video metadata loaded."));
     els.video.addEventListener("timeupdate", () => update());
     els.video.addEventListener("ratechange", () => update());
