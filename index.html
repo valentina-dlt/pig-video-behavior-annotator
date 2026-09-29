@@ -344,15 +344,15 @@
     .queue-list {
       display: grid;
       gap: 6px;
-      max-height: 92px;
+      max-height: 180px;
       overflow: auto;
       padding-top: 4px;
     }
 
     .queue-item {
-      display: flex;
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
       align-items: center;
-      justify-content: space-between;
       gap: 8px;
       border: 1px solid var(--line);
       border-radius: 6px;
@@ -366,15 +366,14 @@
       overflow-wrap: anywhere;
     }
 
-    .queue-actions {
-      display: flex;
-      gap: 6px;
-      flex: 0 0 auto;
-    }
-
     .queue-item.current {
       border-color: var(--green);
       background: var(--green-soft);
+    }
+
+    .queue-item.done {
+      border-color: #b8d4c8;
+      background: #f1f8f4;
     }
 
     .tracker-list {
@@ -387,7 +386,7 @@
 
     .tracker-item {
       display: grid;
-      grid-template-columns: auto 1fr auto;
+      grid-template-columns: auto minmax(0, 1fr) auto auto;
       align-items: center;
       gap: 8px;
       border: 1px solid var(--line);
@@ -400,6 +399,32 @@
     .tracker-item.done {
       background: #f4f8f6;
       color: var(--muted);
+    }
+
+    .tracker-state {
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .done .tracker-state {
+      color: var(--green);
+    }
+
+    .tracker-progress {
+      height: 8px;
+      overflow: hidden;
+      border-radius: 4px;
+      background: #e5e9e6;
+      margin-top: 8px;
+    }
+
+    .tracker-progress > div {
+      width: 0;
+      height: 100%;
+      background: var(--green);
+      transition: width 160ms ease;
     }
 
     .coverage-box {
@@ -567,9 +592,11 @@
           <div class="row" style="margin-top: 10px;">
             <button id="buildTracker" type="button">Build tracker from queued files</button>
             <button id="markCurrentFinished" type="button">Mark current finished</button>
+            <button id="nextUnfinished" type="button">Load next unfinished</button>
             <button id="exportTrackerCsv" type="button">Export tracker CSV</button>
             <span class="subtle" id="trackerSummary">Tracker empty.</span>
           </div>
+          <div class="tracker-progress" aria-hidden="true"><div id="trackerProgressBar"></div></div>
           <div class="coverage-box" id="coverageStatus">Coverage not checked.</div>
           <div class="tracker-list" id="trackerList"></div>
         </div>
@@ -1110,41 +1137,40 @@
       });
     }
 
-    function renderQueue() {
+    function renderQueue(scrollToCurrent = false) {
+      const previousScrollTop = els.queueList.scrollTop;
       els.queueList.innerHTML = "";
       const total = videoQueue.length;
       els.queueStatus.textContent = total ? `${currentQueueIndex + 1 || 1} of ${total} videos queued.` : "No videos queued.";
-      videoQueue.slice(0, 50).forEach((item, index) => {
+      videoQueue.forEach((item, index) => {
         const row = document.createElement("div");
-        row.className = `queue-item${index === currentQueueIndex ? " current" : ""}`;
         const id = videoIdentity(item.path || item.name || item.file?.name);
-        row.innerHTML = `<span>${index === currentQueueIndex ? "Now: " : ""}${escapeHtml(cleanWatchedName(item.path || item.name || item.file?.name))}</span>`;
-        const actions = document.createElement("div");
-        actions.className = "queue-actions";
-        const finished = document.createElement("button");
-        finished.className = "small";
-        finished.type = "button";
-        finished.textContent = trackerFinished[id] ? "Finished" : "Mark finished";
-        finished.setAttribute("aria-pressed", String(Boolean(trackerFinished[id])));
-        finished.addEventListener("click", () => {
-          const willFinish = !trackerFinished[id];
-          setVideoFinished(id, willFinish);
-          update(willFinish ? "Marked video finished." : "Removed finished mark.");
+        row.className = `queue-item${index === currentQueueIndex ? " current" : ""}${trackerFinished[id] ? " done" : ""}`;
+        row.dataset.queueIndex = String(index);
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.checked = Boolean(trackerFinished[id]);
+        checkbox.setAttribute("aria-label", `Mark ${item.name || "video"} finished`);
+        checkbox.title = "Finished";
+        checkbox.addEventListener("change", () => {
+          setVideoFinished(id, checkbox.checked);
+          update(checkbox.checked ? "Marked video finished." : "Removed finished mark.");
         });
+        row.innerHTML = `<span>${index === currentQueueIndex ? "Now: " : ""}${escapeHtml(cleanWatchedName(item.path || item.name || item.file?.name))}</span>`;
         const load = document.createElement("button");
         load.className = "small";
         load.type = "button";
         load.textContent = "Load";
         load.addEventListener("click", () => loadQueuedVideo(index));
-        actions.append(finished, load);
-        row.appendChild(actions);
+        row.prepend(checkbox);
+        row.appendChild(load);
         els.queueList.appendChild(row);
       });
-      if (total > 50) {
-        const row = document.createElement("div");
-        row.className = "subtle";
-        row.textContent = `${total - 50} more videos queued.`;
-        els.queueList.appendChild(row);
+      if (scrollToCurrent) {
+        const current = els.queueList.querySelector(`[data-queue-index="${currentQueueIndex}"]`);
+        if (current) els.queueList.scrollTop = Math.max(0, current.offsetTop - els.queueList.clientHeight / 2);
+      } else {
+        els.queueList.scrollTop = previousScrollTop;
       }
     }
 
@@ -1226,7 +1252,9 @@
     function renderTracker() {
       els.trackerList.innerHTML = "";
       const finishedCount = trackerRows.filter(row => trackerFinished[row.id]).length;
-      els.trackerSummary.textContent = trackerRows.length ? `${finishedCount}/${trackerRows.length} finished by UI mark.` : "Tracker empty.";
+      const remainingCount = trackerRows.length - finishedCount;
+      els.trackerSummary.textContent = trackerRows.length ? `${remainingCount} remaining · ${finishedCount} finished · ${trackerRows.length} total` : "Tracker empty.";
+      document.getElementById("trackerProgressBar").style.width = trackerRows.length ? `${(finishedCount / trackerRows.length) * 100}%` : "0%";
       const coverage = analyzeTrackerCoverage();
       els.coverageStatus.className = `coverage-box ${coverage.ok ? "ok" : "warn"}`;
       els.coverageStatus.textContent = coverage.text;
@@ -1242,6 +1270,9 @@
         });
         const name = document.createElement("span");
         name.textContent = cleanWatchedName(row.path);
+        const state = document.createElement("span");
+        state.className = "tracker-state";
+        state.textContent = trackerFinished[row.id] ? "Finished" : "Remaining";
         const load = document.createElement("button");
         load.className = "small";
         load.type = "button";
@@ -1250,7 +1281,7 @@
           const queueIndex = videoQueue.findIndex(item => (item.id || item.path) === row.queueId);
           if (queueIndex >= 0) loadQueuedVideo(queueIndex);
         });
-        item.append(checkbox, name, load);
+        item.append(checkbox, name, state, load);
         els.trackerList.appendChild(item);
       });
     }
@@ -1273,6 +1304,25 @@
       renderTracker();
       renderQueue();
       saveDraft(true);
+    }
+
+    function loadNextUnfinished() {
+      if (!videoQueue.length) {
+        update("No videos queued.");
+        return;
+      }
+      let index = videoQueue.findIndex((item, itemIndex) => {
+        const id = videoIdentity(item.path || item.name || item.file?.name);
+        return itemIndex > currentQueueIndex && !trackerFinished[id];
+      });
+      if (index < 0) {
+        index = videoQueue.findIndex(item => !trackerFinished[videoIdentity(item.path || item.name || item.file?.name)]);
+      }
+      if (index < 0) {
+        update("All queued videos are finished.");
+        return;
+      }
+      loadQueuedVideo(index);
     }
 
     function exportTrackerCsv() {
@@ -1311,7 +1361,7 @@
       })));
       currentQueueIndex = 0;
       loadQueuedVideo(0);
-      renderQueue();
+      renderQueue(true);
       return true;
     }
 
@@ -1401,7 +1451,7 @@
         videoQueue[index].file = await videoQueue[index].handle.getFile();
       }
       loadVideo(videoQueue[index], videoQueue[index].path);
-      renderQueue();
+      renderQueue(true);
     }
 
     function renderEvents() {
@@ -1683,6 +1733,7 @@
     document.getElementById("copyCsv").addEventListener("click", copyCsv);
     document.getElementById("buildTracker").addEventListener("click", buildTracker);
     document.getElementById("markCurrentFinished").addEventListener("click", markCurrentFinished);
+    document.getElementById("nextUnfinished").addEventListener("click", loadNextUnfinished);
     document.getElementById("exportTrackerCsv").addEventListener("click", exportTrackerCsv);
     document.getElementById("toggleButtons").addEventListener("click", () => {
       const hidden = els.behaviorButtons.classList.toggle("hidden");
