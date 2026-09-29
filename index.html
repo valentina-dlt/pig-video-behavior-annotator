@@ -145,10 +145,10 @@
 
     .layout {
       display: grid;
-      grid-template-columns: minmax(0, 1.55fr) minmax(340px, 0.95fr);
+      grid-template-columns: minmax(0, 2fr) minmax(300px, 0.72fr);
       gap: 16px;
       padding: 16px;
-      max-width: 1500px;
+      max-width: 1700px;
       width: 100%;
       margin: 0 auto;
     }
@@ -170,6 +170,12 @@
     .side-section {
       padding: 12px;
       border-bottom: 1px solid var(--line);
+    }
+
+    .playback-bar {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--line);
+      background: #fff;
     }
 
     .video-stage {
@@ -271,6 +277,14 @@
       display: grid;
       gap: 16px;
       align-content: start;
+    }
+
+    .side .grid-2 {
+      grid-template-columns: 1fr;
+    }
+
+    .side .metrics {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
     .grid-2 {
@@ -624,44 +638,23 @@
           <input id="videoScrubber" type="range" min="0" max="0" value="0" step="0.1" aria-label="Video position">
           <span class="subtle" id="scrubberTime">00:00 / 00:00</span>
         </div>
-
-        <div class="clip-info">
-          <div class="grid-2">
-            <label>
-              Original filepath or folder
-              <input id="sourcePath" placeholder="/Volumes/.../2022-07-11 13-46-54.mp4">
-            </label>
-            <label>
-              Common video folder
-              <input id="commonFolder" list="folderHints" value="/Volumes/INCR-SFARI_behaviour/Projects/CDKL5_Pigs/Pigs/Pig Videos/Videos up to 10th March/Pens 1-12, 13-24 up to 10 March/Pens 1-12- Litter 2 and 3- Jan 23 onwards/" readonly>
-              <datalist id="folderHints">
-                <option value="/Volumes/INCR-SFARI_behaviour/Projects/CDKL5_Pigs/Pigs/Pig Videos/Videos up to 10th March/All up to Jan 23/Litter 1- June- Nov 22/220711-220712/"></option>
-              </datalist>
-            </label>
-            <label>
-              Reviewer
-              <input id="reviewer" placeholder="Your name or initials">
-            </label>
-            <label>
-              Animal / litter / group
-              <input id="animalId" placeholder="Litter 1, pig ID, pen, cohort">
-            </label>
-            <label>
-              Pig ID
-              <input id="pigId" placeholder="003, 021, pen/pig identifier">
-            </label>
-            <label>
-              Age at event
-              <input id="ageAtEvent" placeholder="42.3w, 26w, unknown">
-            </label>
-            <label>
-              Event date
-              <input id="eventDate" type="date">
-            </label>
-            <label>
-              Session label
-              <input id="sessionLabel" placeholder="Scan 1, morning review, follow-up">
-            </label>
+        <div class="playback-bar">
+          <div class="row">
+            <button id="back5" type="button">-5s</button>
+            <button id="playPause" class="primary" type="button">Play</button>
+            <button id="forward5" type="button">+5s</button>
+            <button id="speedDown" type="button">Speed -</button>
+            <button id="speedUp" type="button">Speed +</button>
+            <button id="zoomOut" type="button">Zoom -</button>
+            <button id="zoomIn" type="button">Zoom +</button>
+            <button id="resetZoom" type="button">Reset zoom</button>
+            <button id="prevVideo" type="button">Previous</button>
+            <button id="nextVideo" type="button">Next unfinished</button>
+            <button id="markCurrentFinished" type="button">Finish + next</button>
+            <button id="undoLatestFinished" type="button">Undo latest finish</button>
+            <span class="subtle" id="timeReadout">00:00 / 00:00 at 1.00x</span>
+            <span class="subtle" id="zoomReadout">Zoom 1.0x</span>
+            <strong id="currentVideoLabel">No video loaded</strong>
           </div>
         </div>
       </section>
@@ -675,22 +668,24 @@
             <div class="metric"><b id="streakCount">0</b><span>session points</span></div>
           </div>
           <div class="side-section">
-            <div class="row">
-              <button id="back5" type="button">-5s</button>
-              <button id="playPause" class="primary" type="button">Play</button>
-              <button id="forward5" type="button">+5s</button>
-              <button id="speedDown" type="button">Speed -</button>
-              <button id="speedUp" type="button">Speed +</button>
-              <button id="zoomOut" type="button">Zoom -</button>
-              <button id="zoomIn" type="button">Zoom +</button>
-              <button id="resetZoom" type="button">Reset zoom</button>
-              <button id="prevVideo" type="button">Previous</button>
-              <button id="nextVideo" type="button">Next unfinished</button>
-              <button id="markCurrentFinished" type="button">Finish + next</button>
-              <button id="undoLatestFinished" type="button">Undo latest finish</button>
-              <span class="subtle" id="timeReadout">00:00 / 00:00 at 1.00x</span>
-              <span class="subtle" id="zoomReadout">Zoom 1.0x</span>
-              <strong id="currentVideoLabel">No video loaded</strong>
+            <div class="grid-2">
+              <label>
+                Original filepath or folder
+                <input id="sourcePath" placeholder="/Volumes/.../video.mp4">
+              </label>
+              <label>
+                Common video folder
+                <input id="commonFolder" list="folderHints" value="/Volumes/INCR-SFARI_behaviour/Projects/CDKL5_Pigs/Pigs/Pig Videos/Videos up to 10th March/Pens 1-12, 13-24 up to 10 March/Pens 1-12- Litter 2 and 3- Jan 23 onwards/" readonly>
+                <datalist id="folderHints">
+                  <option value="/Volumes/INCR-SFARI_behaviour/Projects/CDKL5_Pigs/Pigs/Pig Videos/Videos up to 10th March/All up to Jan 23/Litter 1- June- Nov 22/220711-220712/"></option>
+                </datalist>
+              </label>
+              <label>Reviewer<input id="reviewer" placeholder="Your name or initials"></label>
+              <label>Animal / litter / group<input id="animalId" placeholder="Litter, pen, cohort"></label>
+              <label>Pig ID<input id="pigId" placeholder="Pig identifier"></label>
+              <label>Age at event<input id="ageAtEvent" placeholder="42.3w or unknown"></label>
+              <label>Event date<input id="eventDate" type="date"></label>
+              <label>Session label<input id="sessionLabel" placeholder="Review label"></label>
             </div>
           </div>
         </section>
