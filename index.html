@@ -289,7 +289,73 @@
     }
 
     .side .metrics {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 4px;
+      padding: 8px;
+    }
+
+    .side .metric {
+      padding: 6px 4px;
+      text-align: center;
+    }
+
+    .side .metric b {
+      font-size: 16px;
+    }
+
+    .side .metric span {
+      display: block;
+      font-size: 10px;
+    }
+
+    details.compact-section {
+      border-bottom: 1px solid var(--line);
+    }
+
+    details.compact-section > summary {
+      cursor: pointer;
+      list-style: none;
+      padding: 9px 12px;
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--green);
+      user-select: none;
+    }
+
+    details.compact-section > summary::-webkit-details-marker {
+      display: none;
+    }
+
+    details.compact-section > summary::after {
+      content: "+";
+      float: right;
+    }
+
+    details.compact-section[open] > summary::after {
+      content: "−";
+    }
+
+    details.compact-section .side-section {
+      padding-top: 4px;
+    }
+
+    .tag-menu select {
+      margin-top: 6px;
+    }
+
+    .print-only {
+      display: none;
+    }
+
+    details.panel > summary {
+      cursor: pointer;
+      list-style: none;
+      padding: 10px 12px;
+      font-weight: 800;
+    }
+
+    details.panel > summary::-webkit-details-marker {
+      display: none;
     }
 
     .grid-2 {
@@ -546,6 +612,10 @@
         display: none !important;
       }
 
+      .print-only {
+        display: block !important;
+      }
+
       body {
         background: white;
       }
@@ -676,8 +746,9 @@
             <div class="metric"><b id="clipProgress">0%</b><span>clip progress</span></div>
             <div class="metric"><b id="streakCount">0</b><span>session points</span></div>
           </div>
-          <div class="side-section">
-            <div class="grid-2">
+          <details class="compact-section">
+            <summary>File and session details</summary>
+            <div class="side-section grid-2">
               <label>
                 Original filepath or folder
                 <input id="sourcePath" placeholder="/Volumes/.../video.mp4">
@@ -696,7 +767,7 @@
               <label>Event date<input id="eventDate" type="date"></label>
               <label>Session label<input id="sessionLabel" placeholder="Review label"></label>
             </div>
-          </div>
+          </details>
         </section>
 
         <section class="panel">
@@ -746,9 +817,10 @@
                 <input id="cropRect" placeholder="e.g. 420,180,640,480">
               </label>
             </div>
-            <label style="margin-top: 10px;">
-              Detection tags
-              <select id="detectionTags" multiple size="6">
+            <details class="compact-section tag-menu" style="margin-top: 10px; border: 1px solid var(--line); border-radius: 6px;">
+              <summary id="tagSummary">Detection tags: none</summary>
+              <div class="side-section">
+              <select id="detectionTags" multiple size="6" aria-label="Detection tags">
                 <option>head up</option>
                 <option>mouth movement</option>
                 <option>twitching / spasm</option>
@@ -762,36 +834,34 @@
                 <option>other pigs interfering</option>
                 <option>poor visibility</option>
               </select>
-            </label>
+              </div>
+            </details>
             <label style="margin-top: 10px;">
               Detection notes
               <textarea id="description" placeholder="Only what matters for detection: why yes/no/possible, visibility, pig identity, zone, follow-up needed"></textarea>
             </label>
-            <label style="margin-top: 10px;">
-              Output clip filename
-              <input id="clipFilename" placeholder="auto-generated if blank">
-            </label>
-            <textarea id="ffmpegCommand" class="command-box" readonly placeholder="The crop/export command for the current detection will appear here."></textarea>
+            <details class="compact-section" style="margin-top: 10px; border: 1px solid var(--line); border-radius: 6px;">
+              <summary>Clip export details</summary>
+              <div class="side-section">
+                <label>
+                  Output clip filename
+                  <input id="clipFilename" placeholder="auto-generated if blank">
+                </label>
+                <textarea id="ffmpegCommand" class="command-box" readonly placeholder="The crop/export command for the current detection will appear here."></textarea>
+                <button id="copyCommand" type="button">Copy clip command</button>
+              </div>
+            </details>
           </div>
           <div class="side-section">
             <div class="row" style="margin-bottom: 8px;">
               <button id="toggleButtons" type="button" aria-pressed="true">Hide buttons</button>
               <button id="printKey" type="button">Print shortcut key</button>
-              <button id="copyCommand" type="button">Copy clip command</button>
             </div>
             <div class="behavior-grid" id="behaviorButtons"></div>
-            <div class="severity-guide">
-              <div><b>Detection mode:</b> mark whether a seizure is present, capture start/end, document pig/zone crop, and export the matching clip.</div>
-              <div><b>Crop rectangle:</b> enter pixels as <b>x,y,width,height</b>. If unsure, use a broad pen zone and refine later.</div>
-              <div><b>Classification mode:</b> seizure severity/type scoring comes later.</div>
-            </div>
-          </div>
-          <div class="status">
-            Shortcuts: <span class="kbd">[</span> start, <span class="kbd">]</span> end, <span class="kbd">Y</span> log yes, <span class="kbd">N</span> log no, <span class="kbd">?</span> possible, arrows scrub.
           </div>
         </section>
 
-        <section class="panel">
+        <section class="panel print-only">
           <div class="side-section printable">
             <strong>Printable Shortcut Key</strong>
             <div class="shortcut-key" id="shortcutKey"></div>
@@ -803,10 +873,10 @@
           </div>
         </section>
 
-        <section class="panel">
+        <details class="panel">
+          <summary id="eventsSummary">Events (0)</summary>
           <div class="side-section">
             <div class="row">
-              <strong>Events</strong>
               <button id="undo" class="small" type="button">Undo last</button>
               <button id="copyCsv" class="small" type="button">Copy CSV</button>
             </div>
@@ -826,8 +896,8 @@
               <tbody id="eventRows"></tbody>
             </table>
           </div>
-          <div class="status" id="status">Ready.</div>
-        </section>
+        </details>
+        <div class="status" id="status">Ready.</div>
       </aside>
     </main>
   </div>
@@ -1095,6 +1165,13 @@
 
     function selectedTags() {
       return Array.from(els.detectionTags.selectedOptions).map(option => option.value).join("; ");
+    }
+
+    function updateTagSummary() {
+      const count = els.detectionTags.selectedOptions.length;
+      document.getElementById("tagSummary").textContent = count
+        ? `Detection tags: ${count} selected`
+        : "Detection tags: none";
     }
 
     function metadata() {
@@ -1619,6 +1696,7 @@
       state.maxViewed = Math.max(state.maxViewed, els.video.currentTime || 0);
       const progress = state.duration ? Math.min(100, (state.maxViewed / state.duration) * 100) : 0;
       els.eventCount.textContent = state.events.length;
+      document.getElementById("eventsSummary").textContent = `Events (${state.events.length})`;
       els.minutesDone.textContent = Math.floor(state.maxViewed / 60);
       els.clipProgress.textContent = `${Math.round(progress)}%`;
       els.streakCount.textContent = state.points;
@@ -1798,6 +1876,7 @@
       Array.from(els.detectionTags.options).forEach(option => {
         option.selected = draftTags.includes(option.value);
       });
+      updateTagSummary();
       els.description.value = draft.pending?.description || "";
       els.clipFilename.value = draft.pending?.clipFilename || "";
       const savedAt = draft.savedAt ? new Date(draft.savedAt).toLocaleString() : "an earlier session";
@@ -1908,6 +1987,7 @@
     });
     document.getElementById("printKey").addEventListener("click", () => window.print());
     document.getElementById("copyCommand").addEventListener("click", copyCommand);
+    els.detectionTags.addEventListener("change", updateTagSummary);
     document.getElementById("saveSession").addEventListener("click", () => {
       saveDraft(true);
       update("Saved now in this browser.");
@@ -2067,6 +2147,7 @@
     applyPlaybackZoom();
     applyAudioSettings();
     updatePlayPauseButton();
+    updateTagSummary();
     if (getDraft()) {
       loadDraft(true);
     }
