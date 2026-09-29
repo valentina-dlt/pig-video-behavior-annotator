@@ -101,7 +101,7 @@
     .app {
       min-height: 100vh;
       display: grid;
-      grid-template-rows: auto 1fr;
+      grid-template-rows: auto auto 1fr;
     }
 
     header {
@@ -151,6 +151,34 @@
       max-width: 1700px;
       width: 100%;
       margin: 0 auto;
+    }
+
+    .setup-panel {
+      width: calc(100% - 32px);
+      max-width: 1668px;
+      margin: 12px auto 0;
+      overflow: hidden;
+    }
+
+    .setup-panel > summary {
+      cursor: pointer;
+      list-style: none;
+      padding: 10px 12px;
+      font-weight: 800;
+      color: var(--green);
+    }
+
+    .setup-panel > summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .setup-panel > summary::after {
+      content: "+";
+      float: right;
+    }
+
+    .setup-panel[open] > summary::after {
+      content: "−";
     }
 
     .panel {
@@ -677,35 +705,37 @@
       </div>
     </header>
 
+    <details class="panel setup-panel" id="setupPanel">
+      <summary>Video setup and worklist</summary>
+      <div class="mode-banner">Mode 1: Seizure Detection. Classification is intentionally deferred.</div>
+      <div class="video-toolbar">
+        <div class="file-zone" id="dropZone">
+          <strong>Load the one-week video set</strong>
+          <span>Select <b>Videos up to 10th March</b>. Only March 2-9 filenames are queued; one video opens at a time.</span>
+          <div class="row">
+            <input id="videoInput" type="file" accept="video/mp4,video/*" multiple>
+            <button id="loadPresetWeek" class="primary" type="button">Choose Videos up to 10th March</button>
+          </div>
+          <span class="subtle" id="queueStatus">No videos queued.</span>
+        </div>
+      </div>
+      <div class="clip-info">
+        <input id="trackerStartFile" type="hidden" value="/Volumes/INCR-SFARI_behaviour/Projects/CDKL5_Pigs/Pigs/Pig Videos/Videos up to 10th March/Pens 1-12, 13-24 up to 10 March/Pens 1-12- Litter 2 and 3- Jan 23 onwards/230307-230309/2023-03-09 05-59-58_w.mp4">
+        <input id="trackerDays" type="hidden" value="7">
+        <div class="row">
+          <button id="nextUnfinished" type="button">Load next unfinished</button>
+          <button id="toggleFinished" type="button" aria-pressed="false">Show finished</button>
+          <button id="exportTrackerCsv" type="button">Export tracker CSV</button>
+          <span class="subtle" id="trackerSummary">Tracker empty.</span>
+        </div>
+        <div class="tracker-progress" aria-hidden="true"><div id="trackerProgressBar"></div></div>
+        <div class="coverage-box" id="coverageStatus">Coverage not checked.</div>
+        <div class="tracker-list" id="trackerList"></div>
+      </div>
+    </details>
+
     <main class="layout">
       <section class="panel video-panel">
-        <div class="mode-banner">Mode 1: Seizure Detection. Classification is intentionally deferred.</div>
-        <div class="video-toolbar">
-          <div class="file-zone" id="dropZone">
-            <strong>Load the one-week video set</strong>
-            <span>Select <b>Videos up to 10th March</b>. Only March 2-9 filenames are queued; one video opens at a time.</span>
-            <div class="row">
-              <input id="videoInput" type="file" accept="video/mp4,video/*" multiple>
-              <button id="loadPresetWeek" class="primary" type="button">Choose Videos up to 10th March</button>
-            </div>
-            <span class="subtle" id="queueStatus">No videos queued.</span>
-          </div>
-        </div>
-
-        <div class="clip-info">
-          <input id="trackerStartFile" type="hidden" value="/Volumes/INCR-SFARI_behaviour/Projects/CDKL5_Pigs/Pigs/Pig Videos/Videos up to 10th March/Pens 1-12, 13-24 up to 10 March/Pens 1-12- Litter 2 and 3- Jan 23 onwards/230307-230309/2023-03-09 05-59-58_w.mp4">
-          <input id="trackerDays" type="hidden" value="7">
-          <div class="row" style="margin-top: 10px;">
-            <button id="nextUnfinished" type="button">Load next unfinished</button>
-            <button id="toggleFinished" type="button" aria-pressed="false">Show finished</button>
-            <button id="exportTrackerCsv" type="button">Export tracker CSV</button>
-            <span class="subtle" id="trackerSummary">Tracker empty.</span>
-          </div>
-          <div class="tracker-progress" aria-hidden="true"><div id="trackerProgressBar"></div></div>
-          <div class="coverage-box" id="coverageStatus">Coverage not checked.</div>
-          <div class="tracker-list" id="trackerList"></div>
-        </div>
-
         <div class="video-stage">
           <video id="video" preload="metadata" playsinline></video>
         </div>
@@ -1544,6 +1574,7 @@
       loadQueuedVideo(0);
       renderQueue();
       buildTracker();
+      document.getElementById("setupPanel").open = false;
       return true;
     }
 
@@ -1570,6 +1601,7 @@
       buildTracker();
       await loadQueuedVideo(0);
       els.loadPresetWeek.textContent = "Folder connected";
+      document.getElementById("setupPanel").open = false;
       update(`${videoQueue.length} videos queued newest-first.${repeatsRemoved ? ` ${repeatsRemoved} repeat(s) removed.` : ""} Only the current video is open.`);
     }
 
