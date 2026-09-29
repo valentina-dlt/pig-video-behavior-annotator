@@ -47,22 +47,6 @@
       cursor: pointer;
     }
 
-    .button-link {
-      display: inline-flex;
-      align-items: center;
-      min-height: 38px;
-      padding: 8px 12px;
-      border: 1px solid var(--line);
-      border-radius: 6px;
-      background: var(--panel);
-      color: var(--ink);
-      text-decoration: none;
-    }
-
-    .button-link:hover {
-      border-color: #aab5ae;
-    }
-
     button:hover {
       border-color: #aab5ae;
     }
@@ -544,11 +528,10 @@
         <div class="video-toolbar">
           <div class="file-zone" id="dropZone">
             <strong>Load the one-week video set</strong>
-            <span>The network location is preset. Click the shortcut, then select the opened parent folder with Choose folder.</span>
+            <span>The network path and date window are preset. Use Choose folder to grant read access.</span>
             <div class="row">
               <input id="videoInput" type="file" accept="video/mp4,video/*" multiple>
               <input id="folderInput" type="file" accept="video/mp4,video/*" webkitdirectory multiple>
-              <a id="networkFolderLink" class="button-link" href="file:///Volumes/INCR-SFARI_behaviour/Projects/CDKL5_Pigs/Pigs/Pig%20Videos/Videos%20up%20to%2010th%20March/Pens%201-12,%2013-24%20up%20to%2010%20March/Pens%201-12-%20Litter%202%20and%203-%20Jan%2023%20onwards/" target="_blank">Open network folder</a>
             </div>
             <div class="row">
               <button id="prevVideo" class="small" type="button">Previous video</button>
