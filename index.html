@@ -177,6 +177,8 @@
       display: grid;
       align-items: center;
       min-height: 420px;
+      overflow: hidden;
+      position: relative;
     }
 
     video {
@@ -184,6 +186,16 @@
       max-height: calc(100vh - 260px);
       background: #101513;
       display: block;
+      transform-origin: center;
+      will-change: transform;
+    }
+
+    .video-stage.zoomed video {
+      cursor: grab;
+    }
+
+    .video-stage.dragging video {
+      cursor: grabbing;
     }
 
     .mode-banner {
@@ -661,8 +673,12 @@
               <button id="forward5" type="button">+5s</button>
               <button id="speedDown" type="button">Speed -</button>
               <button id="speedUp" type="button">Speed +</button>
+              <button id="zoomOut" type="button">Zoom -</button>
+              <button id="zoomIn" type="button">Zoom +</button>
+              <button id="resetZoom" type="button">Reset zoom</button>
               <button id="markCurrentFinished" type="button">Finish + next</button>
               <span class="subtle" id="timeReadout">00:00 / 00:00 at 1.00x</span>
+              <span class="subtle" id="zoomReadout">Zoom 1.0x</span>
             </div>
           </div>
         </section>
@@ -864,6 +880,7 @@
       clipProgress: document.getElementById("clipProgress"),
       streakCount: document.getElementById("streakCount"),
       timeReadout: document.getElementById("timeReadout"),
+      zoomReadout: document.getElementById("zoomReadout"),
       status: document.getElementById("status"),
       autosaveStatus: document.getElementById("autosaveStatus"),
       dropZone: document.getElementById("dropZone")
@@ -872,10 +889,13 @@
     let videoQueue = [];
     let currentQueueIndex = -1;
     let currentVideoUrl = "";
+    let videoLoadRequest = 0;
     let trackerRows = [];
     let trackerFinished = JSON.parse(localStorage.getItem("pigVideoTrackerFinished") || localStorage.getItem("pigVideoTrackerWatched") || "{}");
     let showFinished = false;
     let preferredPlaybackRate = Number(localStorage.getItem("pigVideoPlaybackRate")) || 1;
+    let playbackZoom = JSON.parse(localStorage.getItem("pigVideoPlaybackZoom") || '{"scale":1,"x":0,"y":0}');
+    let zoomDrag = null;
     let lastAutosaveAt = 0;
     let lastAutosaveText = "";
 
@@ -902,6 +922,26 @@
       els.video.playbackRate = preferredPlaybackRate;
       localStorage.setItem("pigVideoPlaybackRate", String(preferredPlaybackRate));
       update(`Playback speed set to ${preferredPlaybackRate}x.`);
+    }
+
+    function applyPlaybackZoom(save = false) {
+      playbackZoom.scale = Math.min(8, Math.max(1, Number(playbackZoom.scale) || 1));
+      const maxOffset = (playbackZoom.scale - 1) / 2;
+      playbackZoom.x = Math.min(maxOffset, Math.max(-maxOffset, Number(playbackZoom.x) || 0));
+      playbackZoom.y = Math.min(maxOffset, Math.max(-maxOffset, Number(playbackZoom.y) || 0));
+      if (playbackZoom.scale === 1) playbackZoom.x = playbackZoom.y = 0;
+      const stage = els.video.parentElement;
+      const x = playbackZoom.x * stage.clientWidth;
+      const y = playbackZoom.y * stage.clientHeight;
+      els.video.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${playbackZoom.scale})`;
+      stage.classList.toggle("zoomed", playbackZoom.scale > 1);
+      els.zoomReadout.textContent = `Zoom ${playbackZoom.scale.toFixed(1)}x`;
+      if (save) localStorage.setItem("pigVideoPlaybackZoom", JSON.stringify(playbackZoom));
+    }
+
+    function changePlaybackZoom(delta) {
+      playbackZoom.scale = Math.round(Math.min(8, Math.max(1, playbackZoom.scale + delta)) * 2) / 2;
+      applyPlaybackZoom(true);
     }
 
     function cleanWatchedName(name) {
@@ -1335,12 +1375,17 @@
         update("No videos queued.");
         return;
       }
+      const current = videoQueue[currentQueueIndex];
+      const currentId = current ? videoIdentity(current.path || current.name || current.file?.name) : "";
       let index = videoQueue.findIndex((item, itemIndex) => {
         const id = videoIdentity(item.path || item.name || item.file?.name);
-        return itemIndex > currentQueueIndex && !trackerFinished[id];
+        return itemIndex > currentQueueIndex && id !== currentId && !trackerFinished[id];
       });
       if (index < 0) {
-        index = videoQueue.findIndex(item => !trackerFinished[videoIdentity(item.path || item.name || item.file?.name)]);
+        index = videoQueue.findIndex(item => {
+          const id = videoIdentity(item.path || item.name || item.file?.name);
+          return id !== currentId && !trackerFinished[id];
+        });
       }
       if (index < 0) {
         update("All queued videos are finished.");
@@ -1469,13 +1514,21 @@
     }
 
     async function loadQueuedVideo(index) {
-      if (!videoQueue[index]) return;
-      currentQueueIndex = index;
-      if (videoQueue[index].handle && !videoQueue[index].file) {
-        videoQueue[index].file = await videoQueue[index].handle.getFile();
+      const item = videoQueue[index];
+      if (!item) return;
+      const requestId = ++videoLoadRequest;
+      try {
+        if (item.handle && !item.file) item.file = await item.handle.getFile();
+        if (requestId !== videoLoadRequest) return;
+        if (!item.file) throw new Error("The selected video could not be opened.");
+        loadVideo(item, item.path);
+        currentQueueIndex = index;
+        renderQueue(true);
+        update(`Loaded ${item.name || item.file.name}.`);
+      } catch (error) {
+        if (requestId !== videoLoadRequest) return;
+        update(`Next video failed to load: ${error.message}`);
       }
-      loadVideo(videoQueue[index], videoQueue[index].path);
-      renderQueue(true);
     }
 
     function renderEvents() {
@@ -1578,8 +1631,10 @@
       currentVideoUrl = URL.createObjectURL(file);
       const url = currentVideoUrl;
       els.video.src = url;
+      els.video.load();
       els.video.defaultPlaybackRate = preferredPlaybackRate;
       els.video.playbackRate = preferredPlaybackRate;
+      applyPlaybackZoom();
       state.videoName = item.name || file.name;
       state.videoSize = item.size || file.size || "";
       state.duration = 0;
@@ -1728,6 +1783,7 @@
     els.video.addEventListener("loadedmetadata", () => {
       els.video.defaultPlaybackRate = preferredPlaybackRate;
       els.video.playbackRate = preferredPlaybackRate;
+      applyPlaybackZoom();
       update(`Video loaded at ${preferredPlaybackRate}x.`);
     });
     els.video.addEventListener("timeupdate", () => update());
@@ -1805,6 +1861,35 @@
     document.getElementById("speedUp").addEventListener("click", () => {
       changePlaybackRate(1);
     });
+    document.getElementById("zoomOut").addEventListener("click", () => changePlaybackZoom(-0.5));
+    document.getElementById("zoomIn").addEventListener("click", () => changePlaybackZoom(0.5));
+    document.getElementById("resetZoom").addEventListener("click", () => {
+      playbackZoom = { scale: 1, x: 0, y: 0 };
+      applyPlaybackZoom(true);
+    });
+    els.video.addEventListener("pointerdown", event => {
+      if (playbackZoom.scale <= 1 || event.offsetY > els.video.clientHeight - 48) return;
+      event.preventDefault();
+      zoomDrag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, startX: playbackZoom.x, startY: playbackZoom.y };
+      els.video.setPointerCapture(event.pointerId);
+      els.video.parentElement.classList.add("dragging");
+    });
+    els.video.addEventListener("pointermove", event => {
+      if (!zoomDrag || event.pointerId !== zoomDrag.pointerId) return;
+      const stage = els.video.parentElement;
+      playbackZoom.x = zoomDrag.startX + (event.clientX - zoomDrag.x) / stage.clientWidth;
+      playbackZoom.y = zoomDrag.startY + (event.clientY - zoomDrag.y) / stage.clientHeight;
+      applyPlaybackZoom();
+    });
+    const endZoomDrag = event => {
+      if (!zoomDrag || event.pointerId !== zoomDrag.pointerId) return;
+      zoomDrag = null;
+      els.video.parentElement.classList.remove("dragging");
+      applyPlaybackZoom(true);
+    };
+    els.video.addEventListener("pointerup", endZoomDrag);
+    els.video.addEventListener("pointercancel", endZoomDrag);
+    window.addEventListener("resize", () => applyPlaybackZoom());
     document.getElementById("prevVideo").addEventListener("click", () => {
       if (currentQueueIndex > 0) loadQueuedVideo(currentQueueIndex - 1);
     });
@@ -1869,6 +1954,7 @@
     renderButtons();
     renderQueue();
     renderTracker();
+    applyPlaybackZoom();
     if (getDraft()) {
       loadDraft(true);
     }

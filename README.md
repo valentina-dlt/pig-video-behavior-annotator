@@ -13,6 +13,7 @@ Local browser tool for **Mode 1: Seizure Detection**. Classification/severity sc
 Videos are newest-first. Repeated timestamps are collapsed. Finishing a video removes it from the active list and loads the next unfinished file. Use **Show finished** to review completed files.
 
 Playback speed ranges from `0.25x` to `16x` and carries across videos.
+Playback zoom and drag position also carry across videos.
 
 Use `x,y,width,height` for crop rectangles. The network path is already preset.
 
