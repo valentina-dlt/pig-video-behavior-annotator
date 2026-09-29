@@ -339,6 +339,52 @@
       order: -1;
     }
 
+    .quick-actions .behavior-grid button {
+      min-height: 38px;
+      padding: 5px 6px;
+      font-size: 12px;
+    }
+
+    .quick-actions > .row {
+      margin-bottom: 6px !important;
+    }
+
+    .quick-actions > .row button {
+      min-height: 30px;
+      padding: 4px 7px;
+      font-size: 12px;
+    }
+
+    .clip-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto;
+      align-items: end;
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    .clip-row label {
+      gap: 3px;
+    }
+
+    .clip-row input,
+    .clip-row button {
+      min-height: 34px;
+      padding: 6px 8px;
+    }
+
+    .clip-duration {
+      display: block;
+      margin-top: 4px;
+      text-align: right;
+    }
+
+    #description {
+      min-height: 42px;
+      height: 42px;
+      padding: 7px 8px;
+    }
+
     .side .metrics {
       grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 4px;
@@ -867,53 +913,56 @@
                 </select>
               </label>
             </div>
-            <div class="grid-2" style="margin-top: 10px;">
+            <div class="clip-row">
               <label>
                 Clip start
-                <input id="clipStart" placeholder="00:00 or click Set start">
+                <input id="clipStart" placeholder="00:00">
               </label>
               <label>
                 Clip end
-                <input id="clipEnd" placeholder="00:00 or click Set end">
+                <input id="clipEnd" placeholder="00:00">
               </label>
-            </div>
-            <div class="row" style="margin-top: 10px;">
               <button id="setClipStart" type="button">Set start</button>
               <button id="setClipEnd" type="button">Set end</button>
-              <span class="subtle" id="clipDurationReadout">Clip duration: 0s</span>
             </div>
-            <div class="grid-2" style="margin-top: 10px;">
-              <label>
-                Pig / zone label
-                <input id="cropLabel" placeholder="Pig 003, pen 7 left, sleeping pile">
-              </label>
-              <label>
-                Crop rectangle x,y,w,h
-                <input id="cropRect" placeholder="e.g. 420,180,640,480">
-              </label>
-            </div>
-            <details class="compact-section tag-menu" style="margin-top: 10px; border: 1px solid var(--line); border-radius: 6px;">
-              <summary id="tagSummary">Detection tags: none</summary>
+            <span class="subtle clip-duration" id="clipDurationReadout">Clip duration: 0s</span>
+            <details class="compact-section" style="margin-top: 8px; border: 1px solid var(--line); border-radius: 6px;">
+              <summary>Crop and detection tags</summary>
               <div class="side-section">
-              <select id="detectionTags" multiple size="6" aria-label="Detection tags">
-                <option>head up</option>
-                <option>mouth movement</option>
-                <option>twitching / spasm</option>
-                <option>walking backwards</option>
-                <option>circling</option>
-                <option>fall / collapse</option>
-                <option>convulsion</option>
-                <option>recovery unclear</option>
-                <option>farmer present</option>
-                <option>feeding time</option>
-                <option>other pigs interfering</option>
-                <option>poor visibility</option>
-              </select>
+                <div class="grid-2">
+                  <label>
+                    Pig / zone label
+                    <input id="cropLabel" placeholder="Pig or pen zone">
+                  </label>
+                  <label>
+                    Crop x,y,w,h
+                    <input id="cropRect" placeholder="420,180,640,480">
+                  </label>
+                </div>
+                <details class="compact-section tag-menu" style="margin-top: 8px; border: 1px solid var(--line); border-radius: 6px;">
+                  <summary id="tagSummary">Detection tags: none</summary>
+                  <div class="side-section">
+                    <select id="detectionTags" multiple size="6" aria-label="Detection tags">
+                      <option>head up</option>
+                      <option>mouth movement</option>
+                      <option>twitching / spasm</option>
+                      <option>walking backwards</option>
+                      <option>circling</option>
+                      <option>fall / collapse</option>
+                      <option>convulsion</option>
+                      <option>recovery unclear</option>
+                      <option>farmer present</option>
+                      <option>feeding time</option>
+                      <option>other pigs interfering</option>
+                      <option>poor visibility</option>
+                    </select>
+                  </div>
+                </details>
               </div>
             </details>
-            <label style="margin-top: 10px;">
+            <label style="margin-top: 8px;">
               Detection notes
-              <textarea id="description" placeholder="Only what matters for detection: why yes/no/possible, visibility, pig identity, zone, follow-up needed"></textarea>
+              <textarea id="description" rows="2" placeholder="Brief notes or follow-up"></textarea>
             </label>
             <details class="compact-section" style="margin-top: 10px; border: 1px solid var(--line); border-radius: 6px;">
               <summary>Clip export details</summary>
@@ -948,7 +997,7 @@
           </div>
         </section>
 
-        <details class="panel">
+        <details class="panel" open>
           <summary id="eventsSummary">Events (0)</summary>
           <div class="side-section">
             <div class="row">
