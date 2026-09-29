@@ -361,6 +361,17 @@
       font-size: 13px;
     }
 
+    .queue-item > span {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+
+    .queue-actions {
+      display: flex;
+      gap: 6px;
+      flex: 0 0 auto;
+    }
+
     .queue-item.current {
       border-color: var(--green);
       background: var(--green-soft);
@@ -850,7 +861,7 @@
     }
 
     function cleanWatchedName(name) {
-      return String(name || "").replace(/[_ -]*watched/ig, "");
+      return String(name || "").replace(/[_ -]*(?:watched|w)(?=\.mp4)/ig, "");
     }
 
     function parseVideoDate(value) {
@@ -859,6 +870,23 @@
       if (!match) return null;
       const [, year, month, day, hour, minute, second] = match.map(Number);
       return new Date(year, month - 1, day, hour, minute, second);
+    }
+
+    function videoIdentity(value) {
+      const timestamp = parseVideoDate(value);
+      return timestamp ? `timestamp:${timestamp.getTime()}` : cleanWatchedName(value);
+    }
+
+    function deduplicateAndSort(items) {
+      const unique = new Map();
+      items
+        .slice()
+        .sort((a, b) => (b.timestamp || parseVideoDate(b.path)) - (a.timestamp || parseVideoDate(a.path)))
+        .forEach(item => {
+          const key = videoIdentity(item.path || item.name || item.file?.name);
+          if (!unique.has(key) || item.path === TRACKER_START_FILE) unique.set(key, item);
+        });
+      return Array.from(unique.values()).sort((a, b) => (b.timestamp || parseVideoDate(b.path)) - (a.timestamp || parseVideoDate(a.path)));
     }
 
     function datedFolderOverlapsWeek(name) {
@@ -1089,13 +1117,27 @@
       videoQueue.slice(0, 50).forEach((item, index) => {
         const row = document.createElement("div");
         row.className = `queue-item${index === currentQueueIndex ? " current" : ""}`;
-        row.innerHTML = `<span>${index === currentQueueIndex ? "Now: " : ""}${escapeHtml(item.path || item.name || item.file?.name)}</span>`;
-        const button = document.createElement("button");
-        button.className = "small";
-        button.type = "button";
-        button.textContent = "Load";
-        button.addEventListener("click", () => loadQueuedVideo(index));
-        row.appendChild(button);
+        const id = videoIdentity(item.path || item.name || item.file?.name);
+        row.innerHTML = `<span>${index === currentQueueIndex ? "Now: " : ""}${escapeHtml(cleanWatchedName(item.path || item.name || item.file?.name))}</span>`;
+        const actions = document.createElement("div");
+        actions.className = "queue-actions";
+        const finished = document.createElement("button");
+        finished.className = "small";
+        finished.type = "button";
+        finished.textContent = trackerFinished[id] ? "Finished" : "Mark finished";
+        finished.setAttribute("aria-pressed", String(Boolean(trackerFinished[id])));
+        finished.addEventListener("click", () => {
+          const willFinish = !trackerFinished[id];
+          setVideoFinished(id, willFinish);
+          update(willFinish ? "Marked video finished." : "Removed finished mark.");
+        });
+        const load = document.createElement("button");
+        load.className = "small";
+        load.type = "button";
+        load.textContent = "Load";
+        load.addEventListener("click", () => loadQueuedVideo(index));
+        actions.append(finished, load);
+        row.appendChild(actions);
         els.queueList.appendChild(row);
       });
       if (total > 50) {
@@ -1118,8 +1160,13 @@
         .map(item => {
           const path = fullVideoPath(item.path || item.name || item.file?.name);
           const timestamp = parseVideoDate(path);
+          const id = videoIdentity(path);
+          const legacyId = String(path).replace(/[_ -]*watched/ig, "");
+          if (!trackerFinished[id] && (trackerFinished[path] || trackerFinished[legacyId])) {
+            trackerFinished[id] = trackerFinished[path] || trackerFinished[legacyId];
+          }
           return {
-            id: cleanWatchedName(path),
+            id,
             path,
             filename: item.name || item.file?.name,
             timestamp,
@@ -1127,7 +1174,7 @@
           };
         })
         .filter(row => row.timestamp && row.timestamp >= windowStart && row.timestamp <= startDate)
-        .sort((a, b) => a.timestamp - b.timestamp);
+        .sort((a, b) => b.timestamp - a.timestamp);
       renderTracker();
       saveDraft(true);
       update(`Tracker built with ${trackerRows.length} videos. Filename "watched" text was ignored.`);
@@ -1143,17 +1190,18 @@
       }
       const days = Number(els.trackerDays.value || 7);
       const requiredStart = new Date(startDate.getTime() - days * 24 * 60 * 60 * 1000);
-      const earliest = trackerRows[0].timestamp;
-      const latest = trackerRows[trackerRows.length - 1].timestamp;
+      const chronological = trackerRows.map(row => row.timestamp).sort((a, b) => a - b);
+      const earliest = chronological[0];
+      const latest = chronological[chronological.length - 1];
       const reachesBack = earliest <= requiredStart;
       const reachesStart = latest <= startDate && latest >= new Date(startDate.getTime() - 60 * 60 * 1000);
       const gaps = [];
-      for (let index = 1; index < trackerRows.length; index += 1) {
-        const deltaMinutes = (trackerRows[index].timestamp - trackerRows[index - 1].timestamp) / 60000;
+      for (let index = 1; index < chronological.length; index += 1) {
+        const deltaMinutes = (chronological[index] - chronological[index - 1]) / 60000;
         if (deltaMinutes > 45) {
           gaps.push({
-            from: trackerRows[index - 1].timestamp,
-            to: trackerRows[index].timestamp,
+            from: chronological[index - 1],
+            to: chronological[index],
             minutes: deltaMinutes
           });
         }
@@ -1189,11 +1237,8 @@
         checkbox.type = "checkbox";
         checkbox.checked = Boolean(trackerFinished[row.id]);
         checkbox.addEventListener("change", () => {
-          if (checkbox.checked) trackerFinished[row.id] = new Date().toISOString();
-          else delete trackerFinished[row.id];
-          localStorage.setItem("pigVideoTrackerFinished", JSON.stringify(trackerFinished));
-          renderTracker();
-          saveDraft(true);
+          setVideoFinished(row.id, checkbox.checked);
+          update(checkbox.checked ? "Marked video finished." : "Removed finished mark.");
         });
         const name = document.createElement("span");
         name.textContent = cleanWatchedName(row.path);
@@ -1216,11 +1261,18 @@
         update("Load a queued video before marking finished.");
         return;
       }
-      const id = cleanWatchedName(current.path || current.name || current.file?.name);
-      trackerFinished[id] = new Date().toISOString();
+      const id = videoIdentity(current.path || current.name || current.file?.name);
+      setVideoFinished(id, true);
+      update("Marked current video finished.");
+    }
+
+    function setVideoFinished(id, finished) {
+      if (finished) trackerFinished[id] = new Date().toISOString();
+      else delete trackerFinished[id];
       localStorage.setItem("pigVideoTrackerFinished", JSON.stringify(trackerFinished));
       renderTracker();
-      update("Marked current video finished.");
+      renderQueue();
+      saveDraft(true);
     }
 
     function exportTrackerCsv() {
@@ -1252,10 +1304,11 @@
         update("No video files found.");
         return false;
       }
-      videoQueue = videos.map(file => ({
+      videoQueue = deduplicateAndSort(videos.map(file => ({
         file,
-        path: file.webkitRelativePath || file.name
-      }));
+        path: file.webkitRelativePath || file.name,
+        timestamp: parseVideoDate(file.name)
+      })));
       currentQueueIndex = 0;
       loadQueuedVideo(0);
       renderQueue();
@@ -1277,14 +1330,15 @@
           queued.push({ id: path, name: filename, path, handle: fileHandle, timestamp });
         }
       }
-      videoQueue = queued.sort((a, b) => b.timestamp - a.timestamp);
+      videoQueue = deduplicateAndSort(queued);
+      const repeatsRemoved = queued.length - videoQueue.length;
       if (!videoQueue.length) throw new Error("No March 2-9 MP4 filenames were found in the saved folder.");
       currentQueueIndex = 0;
       renderQueue();
       buildTracker();
       await loadQueuedVideo(0);
       els.loadPresetWeek.textContent = "Folder connected";
-      update(`${videoQueue.length} filenames queued from the remembered folder. Only the current video is open.`);
+      update(`${videoQueue.length} videos queued newest-first.${repeatsRemoved ? ` ${repeatsRemoved} repeat(s) removed.` : ""} Only the current video is open.`);
     }
 
     async function chooseOrReconnectFolder() {
@@ -1598,6 +1652,10 @@
     els.video.addEventListener("loadedmetadata", () => update("Video metadata loaded."));
     els.video.addEventListener("timeupdate", () => update());
     els.video.addEventListener("ratechange", () => update());
+    els.video.addEventListener("ended", () => {
+      markCurrentFinished();
+      update("Playback ended; video marked finished.");
+    });
     [
       "sourcePath",
       "commonFolder",
