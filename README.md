@@ -11,6 +11,7 @@ Local browser tool for **Mode 1: Seizure Detection**. Classification/severity sc
 5. Export CSV.
 
 Videos are newest-first. Repeated timestamps are collapsed. Finishing a video removes it from the active list and loads the next unfinished file. Use **Show finished** to review completed files.
+The worklist is the single place to load, finish, and review video status.
 
 Playback speed ranges from `0.25x` to `16x` and carries across videos.
 Playback zoom and drag position also carry across videos.

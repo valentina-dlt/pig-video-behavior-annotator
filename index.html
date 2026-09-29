@@ -413,6 +413,11 @@
       color: var(--muted);
     }
 
+    .tracker-item.current {
+      border-color: var(--green);
+      box-shadow: inset 3px 0 0 var(--green);
+    }
+
     .tracker-state {
       color: var(--muted);
       font-size: 12px;
@@ -579,32 +584,16 @@
               <input id="videoInput" type="file" accept="video/mp4,video/*" multiple>
               <button id="loadPresetWeek" class="primary" type="button">Choose Videos up to 10th March</button>
             </div>
-            <div class="row">
-              <button id="prevVideo" class="small" type="button">Previous video</button>
-              <button id="nextVideo" class="small" type="button">Next unfinished</button>
-              <button id="toggleFinished" class="small" type="button" aria-pressed="false">Show finished</button>
-              <span class="subtle" id="queueStatus">No videos queued.</span>
-            </div>
-            <div class="queue-list" id="queueList"></div>
+            <span class="subtle" id="queueStatus">No videos queued.</span>
           </div>
         </div>
 
         <div class="clip-info">
-          <div class="grid-2">
-            <label>
-              Tracker start file
-              <input id="trackerStartFile" value="/Volumes/INCR-SFARI_behaviour/Projects/CDKL5_Pigs/Pigs/Pig Videos/Videos up to 10th March/Pens 1-12, 13-24 up to 10 March/Pens 1-12- Litter 2 and 3- Jan 23 onwards/230307-230309/2023-03-09 05-59-58_w.mp4" readonly>
-            </label>
-            <label>
-              Tracker window
-              <select id="trackerDays">
-                <option value="7">1 week back</option>
-              </select>
-            </label>
-          </div>
+          <input id="trackerStartFile" type="hidden" value="/Volumes/INCR-SFARI_behaviour/Projects/CDKL5_Pigs/Pigs/Pig Videos/Videos up to 10th March/Pens 1-12, 13-24 up to 10 March/Pens 1-12- Litter 2 and 3- Jan 23 onwards/230307-230309/2023-03-09 05-59-58_w.mp4">
+          <input id="trackerDays" type="hidden" value="7">
           <div class="row" style="margin-top: 10px;">
-            <button id="buildTracker" type="button">Build tracker from queued files</button>
             <button id="nextUnfinished" type="button">Load next unfinished</button>
+            <button id="toggleFinished" type="button" aria-pressed="false">Show finished</button>
             <button id="exportTrackerCsv" type="button">Export tracker CSV</button>
             <span class="subtle" id="trackerSummary">Tracker empty.</span>
           </div>
@@ -676,9 +665,13 @@
               <button id="zoomOut" type="button">Zoom -</button>
               <button id="zoomIn" type="button">Zoom +</button>
               <button id="resetZoom" type="button">Reset zoom</button>
+              <button id="prevVideo" type="button">Previous</button>
+              <button id="nextVideo" type="button">Next unfinished</button>
               <button id="markCurrentFinished" type="button">Finish + next</button>
+              <button id="undoLatestFinished" type="button">Undo latest finish</button>
               <span class="subtle" id="timeReadout">00:00 / 00:00 at 1.00x</span>
               <span class="subtle" id="zoomReadout">Zoom 1.0x</span>
+              <strong id="currentVideoLabel">No video loaded</strong>
             </div>
           </div>
         </section>
@@ -867,7 +860,6 @@
       ffmpegCommand: document.getElementById("ffmpegCommand"),
       behaviorButtons: document.getElementById("behaviorButtons"),
       shortcutKey: document.getElementById("shortcutKey"),
-      queueList: document.getElementById("queueList"),
       queueStatus: document.getElementById("queueStatus"),
       trackerStartFile: document.getElementById("trackerStartFile"),
       trackerDays: document.getElementById("trackerDays"),
@@ -881,6 +873,7 @@
       streakCount: document.getElementById("streakCount"),
       timeReadout: document.getElementById("timeReadout"),
       zoomReadout: document.getElementById("zoomReadout"),
+      currentVideoLabel: document.getElementById("currentVideoLabel"),
       status: document.getElementById("status"),
       autosaveStatus: document.getElementById("autosaveStatus"),
       dropZone: document.getElementById("dropZone")
@@ -890,6 +883,8 @@
     let currentQueueIndex = -1;
     let currentVideoUrl = "";
     let videoLoadRequest = 0;
+    let isVideoLoading = false;
+    let loadedVideoId = "";
     let trackerRows = [];
     let trackerFinished = JSON.parse(localStorage.getItem("pigVideoTrackerFinished") || localStorage.getItem("pigVideoTrackerWatched") || "{}");
     let showFinished = false;
@@ -1194,44 +1189,10 @@
       });
     }
 
-    function renderQueue(scrollToCurrent = false) {
-      const previousScrollTop = els.queueList.scrollTop;
-      els.queueList.innerHTML = "";
+    function renderQueue() {
       const total = videoQueue.length;
       const remaining = videoQueue.filter(item => !trackerFinished[videoIdentity(item.path || item.name || item.file?.name)]).length;
       els.queueStatus.textContent = total ? `${remaining} remaining · ${total - remaining} finished` : "No videos queued.";
-      videoQueue.forEach((item, index) => {
-        const row = document.createElement("div");
-        const id = videoIdentity(item.path || item.name || item.file?.name);
-        if (trackerFinished[id] && !showFinished) return;
-        row.className = `queue-item${index === currentQueueIndex ? " current" : ""}${trackerFinished[id] ? " done" : ""}`;
-        row.dataset.queueIndex = String(index);
-        const checkbox = document.createElement("input");
-        checkbox.type = "checkbox";
-        checkbox.checked = Boolean(trackerFinished[id]);
-        checkbox.setAttribute("aria-label", `Mark ${item.name || "video"} finished`);
-        checkbox.title = "Finished";
-        checkbox.addEventListener("change", () => {
-          setVideoFinished(id, checkbox.checked);
-          if (checkbox.checked && index === currentQueueIndex) loadNextUnfinished();
-          update(checkbox.checked ? "Finished; moved out of the remaining queue." : "Returned video to the remaining queue.");
-        });
-        row.innerHTML = `<span>${index === currentQueueIndex ? "Now: " : ""}${escapeHtml(cleanWatchedName(item.path || item.name || item.file?.name))}</span>`;
-        const load = document.createElement("button");
-        load.className = "small";
-        load.type = "button";
-        load.textContent = "Load";
-        load.addEventListener("click", () => loadQueuedVideo(index));
-        row.prepend(checkbox);
-        row.appendChild(load);
-        els.queueList.appendChild(row);
-      });
-      if (scrollToCurrent) {
-        const current = els.queueList.querySelector(`[data-queue-index="${currentQueueIndex}"]`);
-        if (current) els.queueList.scrollTop = Math.max(0, current.offsetTop - els.queueList.clientHeight / 2);
-      } else {
-        els.queueList.scrollTop = previousScrollTop;
-      }
     }
 
     function buildTracker() {
@@ -1309,7 +1270,8 @@
       return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
     }
 
-    function renderTracker() {
+    function renderTracker(scrollToCurrent = false) {
+      const previousScrollTop = els.trackerList.scrollTop;
       els.trackerList.innerHTML = "";
       const finishedCount = trackerRows.filter(row => trackerFinished[row.id]).length;
       const remainingCount = trackerRows.length - finishedCount;
@@ -1321,7 +1283,9 @@
       trackerRows.forEach((row, index) => {
         if (trackerFinished[row.id] && !showFinished) return;
         const item = document.createElement("div");
-        item.className = `tracker-item${trackerFinished[row.id] ? " done" : ""}`;
+        const queueIndex = videoQueue.findIndex(entry => (entry.id || entry.path) === row.queueId);
+        item.className = `tracker-item${trackerFinished[row.id] ? " done" : ""}${queueIndex === currentQueueIndex ? " current" : ""}`;
+        item.dataset.queueIndex = String(queueIndex);
         const checkbox = document.createElement("input");
         checkbox.type = "checkbox";
         checkbox.checked = Boolean(trackerFinished[row.id]);
@@ -1347,6 +1311,12 @@
         item.append(checkbox, name, state, load);
         els.trackerList.appendChild(item);
       });
+      if (scrollToCurrent) {
+        const current = els.trackerList.querySelector(`[data-queue-index="${currentQueueIndex}"]`);
+        if (current) els.trackerList.scrollTop = Math.max(0, current.offsetTop - els.trackerList.clientHeight / 2);
+      } else {
+        els.trackerList.scrollTop = previousScrollTop;
+      }
     }
 
     function markCurrentFinished() {
@@ -1356,6 +1326,10 @@
         return;
       }
       const id = videoIdentity(current.path || current.name || current.file?.name);
+      if (isVideoLoading || loadedVideoId !== id || !els.video.src) {
+        update("Not marked finished: this queued video has not successfully loaded.");
+        return;
+      }
       setVideoFinished(id, true);
       loadNextUnfinished();
       update("Finished current video and loaded the next unfinished video.");
@@ -1368,6 +1342,18 @@
       renderTracker();
       renderQueue();
       saveDraft(true);
+    }
+
+    function undoLatestFinish() {
+      const latest = Object.entries(trackerFinished)
+        .filter(([, timestamp]) => !Number.isNaN(Date.parse(timestamp)))
+        .sort((a, b) => Date.parse(b[1]) - Date.parse(a[1]))[0];
+      if (!latest) {
+        update("No finished marks to undo.");
+        return;
+      }
+      setVideoFinished(latest[0], false);
+      update("Removed the latest finished mark.");
     }
 
     function loadNextUnfinished() {
@@ -1430,7 +1416,8 @@
       })));
       currentQueueIndex = 0;
       loadQueuedVideo(0);
-      renderQueue(true);
+      renderQueue();
+      buildTracker();
       return true;
     }
 
@@ -1517,17 +1504,31 @@
       const item = videoQueue[index];
       if (!item) return;
       const requestId = ++videoLoadRequest;
+      isVideoLoading = true;
+      loadedVideoId = "";
+      document.getElementById("markCurrentFinished").disabled = true;
+      els.currentVideoLabel.textContent = `Loading ${item.name || "video"}...`;
       try {
         if (item.handle && !item.file) item.file = await item.handle.getFile();
         if (requestId !== videoLoadRequest) return;
         if (!item.file) throw new Error("The selected video could not be opened.");
-        loadVideo(item, item.path);
+        await loadVideo(item, item.path);
+        if (requestId !== videoLoadRequest) return;
         currentQueueIndex = index;
-        renderQueue(true);
+        loadedVideoId = videoIdentity(item.path || item.name || item.file?.name);
+        renderQueue();
+        renderTracker(true);
+        els.currentVideoLabel.textContent = item.name || item.file.name;
         update(`Loaded ${item.name || item.file.name}.`);
       } catch (error) {
         if (requestId !== videoLoadRequest) return;
+        els.currentVideoLabel.textContent = "Video load failed";
         update(`Next video failed to load: ${error.message}`);
+      } finally {
+        if (requestId === videoLoadRequest) {
+          isVideoLoading = false;
+          document.getElementById("markCurrentFinished").disabled = !loadedVideoId;
+        }
       }
     }
 
@@ -1627,21 +1628,36 @@
     function loadVideo(item, pathHint = "") {
       if (!item) return;
       const file = item.file || item;
+      els.video.pause();
+      els.video.removeAttribute("src");
+      els.video.load();
       if (currentVideoUrl) URL.revokeObjectURL(currentVideoUrl);
       currentVideoUrl = URL.createObjectURL(file);
-      const url = currentVideoUrl;
-      els.video.src = url;
-      els.video.load();
-      els.video.defaultPlaybackRate = preferredPlaybackRate;
-      els.video.playbackRate = preferredPlaybackRate;
-      applyPlaybackZoom();
       state.videoName = item.name || file.name;
       state.videoSize = item.size || file.size || "";
       state.duration = 0;
       state.maxViewed = 0;
       const browserPath = pathHint || file.webkitRelativePath || file.name;
       els.sourcePath.value = fullVideoPath(browserPath);
-      update(`Loaded ${state.videoName}.`);
+      return new Promise((resolve, reject) => {
+        const timeout = window.setTimeout(() => finish(new Error("Timed out while opening the video.")), 60000);
+        const onLoaded = () => finish();
+        const onError = () => finish(new Error(els.video.error?.message || "Chrome could not open this video."));
+        const finish = error => {
+          window.clearTimeout(timeout);
+          els.video.removeEventListener("loadedmetadata", onLoaded);
+          els.video.removeEventListener("error", onError);
+          if (error) reject(error);
+          else resolve();
+        };
+        els.video.addEventListener("loadedmetadata", onLoaded);
+        els.video.addEventListener("error", onError);
+        els.video.src = currentVideoUrl;
+        els.video.defaultPlaybackRate = preferredPlaybackRate;
+        els.video.playbackRate = preferredPlaybackRate;
+        applyPlaybackZoom();
+        els.video.load();
+      });
     }
 
     function downloadCsv() {
@@ -1821,8 +1837,8 @@
 
     document.getElementById("exportCsv").addEventListener("click", downloadCsv);
     document.getElementById("copyCsv").addEventListener("click", copyCsv);
-    document.getElementById("buildTracker").addEventListener("click", buildTracker);
     document.getElementById("markCurrentFinished").addEventListener("click", markCurrentFinished);
+    document.getElementById("undoLatestFinished").addEventListener("click", undoLatestFinish);
     document.getElementById("nextUnfinished").addEventListener("click", loadNextUnfinished);
     document.getElementById("exportTrackerCsv").addEventListener("click", exportTrackerCsv);
     document.getElementById("toggleButtons").addEventListener("click", () => {
