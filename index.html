@@ -198,6 +198,21 @@
       cursor: grabbing;
     }
 
+    .video-scrubber {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--line);
+      background: #f8faf8;
+    }
+
+    .video-scrubber input[type="range"] {
+      width: 100%;
+      padding: 0;
+    }
+
     .mode-banner {
       padding: 10px 12px;
       border-bottom: 1px solid var(--line);
@@ -603,7 +618,11 @@
         </div>
 
         <div class="video-stage">
-          <video id="video" controls preload="metadata"></video>
+          <video id="video" preload="metadata" playsinline></video>
+        </div>
+        <div class="video-scrubber">
+          <input id="videoScrubber" type="range" min="0" max="0" value="0" step="0.1" aria-label="Video position">
+          <span class="subtle" id="scrubberTime">00:00 / 00:00</span>
         </div>
 
         <div class="clip-info">
@@ -839,6 +858,8 @@
       videoInput: document.getElementById("videoInput"),
       loadPresetWeek: document.getElementById("loadPresetWeek"),
       video: document.getElementById("video"),
+      videoScrubber: document.getElementById("videoScrubber"),
+      scrubberTime: document.getElementById("scrubberTime"),
       sourcePath: document.getElementById("sourcePath"),
       commonFolder: document.getElementById("commonFolder"),
       reviewer: document.getElementById("reviewer"),
@@ -1574,6 +1595,9 @@
       els.clipProgress.textContent = `${Math.round(progress)}%`;
       els.streakCount.textContent = state.points;
       els.timeReadout.textContent = `${formatTime(els.video.currentTime)} / ${formatTime(state.duration)} at ${els.video.playbackRate.toFixed(2)}x`;
+      els.scrubberTime.textContent = `${formatTime(els.video.currentTime)} / ${formatTime(state.duration)}`;
+      els.videoScrubber.max = Number.isFinite(state.duration) ? String(state.duration) : "0";
+      els.videoScrubber.value = String(Math.min(els.video.currentTime || 0, state.duration || 0));
       const clipStart = parseTime(els.clipStart.value);
       const clipEnd = parseTime(els.clipEnd.value);
       els.clipDurationReadout.textContent = `Clip duration: ${Math.max(0, clipEnd - clipStart).toFixed(1)}s`;
@@ -1884,7 +1908,7 @@
       applyPlaybackZoom(true);
     });
     els.video.addEventListener("pointerdown", event => {
-      if (playbackZoom.scale <= 1 || event.offsetY > els.video.clientHeight - 48) return;
+      if (playbackZoom.scale <= 1) return;
       event.preventDefault();
       zoomDrag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, startX: playbackZoom.x, startY: playbackZoom.y };
       els.video.setPointerCapture(event.pointerId);
@@ -1906,6 +1930,11 @@
     els.video.addEventListener("pointerup", endZoomDrag);
     els.video.addEventListener("pointercancel", endZoomDrag);
     window.addEventListener("resize", () => applyPlaybackZoom());
+    els.videoScrubber.addEventListener("input", () => {
+      if (!Number.isFinite(els.video.duration)) return;
+      els.video.currentTime = Number(els.videoScrubber.value);
+      update();
+    });
     document.getElementById("prevVideo").addEventListener("click", () => {
       if (currentQueueIndex > 0) loadQueuedVideo(currentQueueIndex - 1);
     });
