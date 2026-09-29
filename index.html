@@ -219,6 +219,11 @@
       padding: 0;
     }
 
+    #volumeControl {
+      width: 110px;
+      padding: 0;
+    }
+
     .mode-banner {
       padding: 10px 12px;
       border-bottom: 1px solid var(--line);
@@ -645,6 +650,9 @@
             <button id="forward5" type="button">+5s</button>
             <button id="speedDown" type="button">Speed -</button>
             <button id="speedUp" type="button">Speed +</button>
+            <button id="toggleMute" type="button">Mute</button>
+            <button id="audioMode" type="button">Audio mode</button>
+            <input id="volumeControl" type="range" min="0" max="1" value="1" step="0.05" aria-label="Volume">
             <button id="zoomOut" type="button">Zoom -</button>
             <button id="zoomIn" type="button">Zoom +</button>
             <button id="resetZoom" type="button">Reset zoom</button>
@@ -654,6 +662,7 @@
             <button id="undoLatestFinished" type="button">Undo latest finish</button>
             <span class="subtle" id="timeReadout">00:00 / 00:00 at 1.00x</span>
             <span class="subtle" id="zoomReadout">Zoom 1.0x</span>
+            <span class="subtle" id="audioStatus">Audio on</span>
             <strong id="currentVideoLabel">No video loaded</strong>
           </div>
         </div>
@@ -889,6 +898,8 @@
       streakCount: document.getElementById("streakCount"),
       timeReadout: document.getElementById("timeReadout"),
       zoomReadout: document.getElementById("zoomReadout"),
+      volumeControl: document.getElementById("volumeControl"),
+      audioStatus: document.getElementById("audioStatus"),
       currentVideoLabel: document.getElementById("currentVideoLabel"),
       status: document.getElementById("status"),
       autosaveStatus: document.getElementById("autosaveStatus"),
@@ -905,6 +916,8 @@
     let trackerFinished = JSON.parse(localStorage.getItem("pigVideoTrackerFinished") || localStorage.getItem("pigVideoTrackerWatched") || "{}");
     let showFinished = false;
     let preferredPlaybackRate = Number(localStorage.getItem("pigVideoPlaybackRate")) || 1;
+    let preferredVolume = Number(localStorage.getItem("pigVideoVolume") ?? 1);
+    let preferredMuted = localStorage.getItem("pigVideoMuted") === "true";
     let playbackZoom = JSON.parse(localStorage.getItem("pigVideoPlaybackZoom") || '{"scale":1,"x":0,"y":0}');
     let zoomDrag = null;
     let lastAutosaveAt = 0;
@@ -932,7 +945,27 @@
       els.video.defaultPlaybackRate = preferredPlaybackRate;
       els.video.playbackRate = preferredPlaybackRate;
       localStorage.setItem("pigVideoPlaybackRate", String(preferredPlaybackRate));
+      applyAudioSettings();
       update(`Playback speed set to ${preferredPlaybackRate}x.`);
+    }
+
+    function updatePlayPauseButton() {
+      document.getElementById("playPause").textContent = els.video.paused ? "Play" : "Pause";
+    }
+
+    function applyAudioSettings() {
+      preferredVolume = Number.isFinite(preferredVolume)
+        ? Math.min(1, Math.max(0, preferredVolume))
+        : 1;
+      els.video.volume = preferredVolume;
+      els.video.muted = preferredMuted;
+      els.volumeControl.value = String(preferredVolume);
+      document.getElementById("toggleMute").textContent = preferredMuted ? "Unmute" : "Mute";
+      els.audioStatus.textContent = preferredPlaybackRate > 4
+        ? "Audio may be unavailable above 4x"
+        : preferredMuted || preferredVolume === 0
+          ? "Audio muted"
+          : `Audio ${Math.round(preferredVolume * 100)}%`;
     }
 
     function applyPlaybackZoom(save = false) {
@@ -1648,6 +1681,7 @@
       if (!item) return;
       const file = item.file || item;
       els.video.pause();
+      updatePlayPauseButton();
       els.video.removeAttribute("src");
       els.video.load();
       if (currentVideoUrl) URL.revokeObjectURL(currentVideoUrl);
@@ -1674,6 +1708,7 @@
         els.video.src = currentVideoUrl;
         els.video.defaultPlaybackRate = preferredPlaybackRate;
         els.video.playbackRate = preferredPlaybackRate;
+        applyAudioSettings();
         applyPlaybackZoom();
         els.video.load();
       });
@@ -1818,13 +1853,18 @@
     els.video.addEventListener("loadedmetadata", () => {
       els.video.defaultPlaybackRate = preferredPlaybackRate;
       els.video.playbackRate = preferredPlaybackRate;
+      applyAudioSettings();
       applyPlaybackZoom();
+      updatePlayPauseButton();
       update(`Video loaded at ${preferredPlaybackRate}x.`);
     });
+    els.video.addEventListener("play", updatePlayPauseButton);
+    els.video.addEventListener("pause", updatePlayPauseButton);
     els.video.addEventListener("timeupdate", () => update());
     els.video.addEventListener("ratechange", () => {
       preferredPlaybackRate = els.video.playbackRate;
       localStorage.setItem("pigVideoPlaybackRate", String(preferredPlaybackRate));
+      applyAudioSettings();
       update();
     });
     els.video.addEventListener("ended", () => {
@@ -1880,7 +1920,11 @@
       update(removed ? "Undid last event." : "No events to undo.");
     });
     document.getElementById("playPause").addEventListener("click", () => {
-      els.video.paused ? els.video.play() : els.video.pause();
+      if (els.video.paused) {
+        els.video.play().catch(() => update("Chrome could not start this video."));
+      } else {
+        els.video.pause();
+      }
     });
     document.getElementById("back5").addEventListener("click", () => {
       els.video.currentTime = Math.max(0, els.video.currentTime - 5);
@@ -1895,6 +1939,32 @@
     });
     document.getElementById("speedUp").addEventListener("click", () => {
       changePlaybackRate(1);
+    });
+    document.getElementById("toggleMute").addEventListener("click", () => {
+      preferredMuted = !preferredMuted;
+      localStorage.setItem("pigVideoMuted", String(preferredMuted));
+      applyAudioSettings();
+    });
+    document.getElementById("audioMode").addEventListener("click", () => {
+      if (preferredPlaybackRate > 4) {
+        preferredPlaybackRate = 4;
+        els.video.defaultPlaybackRate = preferredPlaybackRate;
+        els.video.playbackRate = preferredPlaybackRate;
+        localStorage.setItem("pigVideoPlaybackRate", String(preferredPlaybackRate));
+      }
+      preferredMuted = false;
+      if (preferredVolume === 0) preferredVolume = 1;
+      localStorage.setItem("pigVideoMuted", "false");
+      localStorage.setItem("pigVideoVolume", String(preferredVolume));
+      applyAudioSettings();
+      update("Audio mode enabled at an audible playback speed.");
+    });
+    els.volumeControl.addEventListener("input", () => {
+      preferredVolume = Number(els.volumeControl.value);
+      preferredMuted = preferredVolume === 0;
+      localStorage.setItem("pigVideoVolume", String(preferredVolume));
+      localStorage.setItem("pigVideoMuted", String(preferredMuted));
+      applyAudioSettings();
     });
     document.getElementById("zoomOut").addEventListener("click", () => changePlaybackZoom(-0.5));
     document.getElementById("zoomIn").addEventListener("click", () => changePlaybackZoom(0.5));
@@ -1995,6 +2065,8 @@
     renderQueue();
     renderTracker();
     applyPlaybackZoom();
+    applyAudioSettings();
+    updatePlayPauseButton();
     if (getDraft()) {
       loadDraft(true);
     }

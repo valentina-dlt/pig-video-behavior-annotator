@@ -15,6 +15,7 @@ The worklist is the single place to load, finish, and review video status.
 
 Playback speed ranges from `0.25x` to `16x` and carries across videos.
 Playback zoom and drag position also carry across videos.
+Audio controls are below the video. **Audio mode** returns playback to `4x` and unmutes it.
 
 Use `x,y,width,height` for crop rectangles. The network path is already preset.
 
