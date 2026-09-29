@@ -316,6 +316,29 @@
       grid-template-columns: 1fr;
     }
 
+    .side .decision-row {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+
+    .decision-row label,
+    .decision-row select {
+      font-size: 12px;
+    }
+
+    .decision-row select {
+      padding: 6px 8px;
+    }
+
+    .annotation-panel {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .quick-actions {
+      order: -1;
+    }
+
     .side .metrics {
       grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 4px;
@@ -800,9 +823,9 @@
           </details>
         </section>
 
-        <section class="panel">
+        <section class="panel annotation-panel">
           <div class="side-section">
-            <div class="grid-2">
+            <div class="grid-2 decision-row">
               <label>
                 Seizure detected?
                 <select id="seizureDetected">
@@ -882,7 +905,7 @@
               </div>
             </details>
           </div>
-          <div class="side-section">
+          <div class="side-section quick-actions">
             <div class="row" style="margin-bottom: 8px;">
               <button id="toggleButtons" type="button" aria-pressed="true">Hide buttons</button>
               <button id="printKey" type="button">Print shortcut key</button>
