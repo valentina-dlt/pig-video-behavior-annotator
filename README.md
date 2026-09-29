@@ -5,15 +5,15 @@ Local browser tool for **Mode 1: Seizure Detection**. Classification/severity sc
 ## Use
 
 1. Open `index.html`, or double-click `Open Pig Annotator.command`.
-2. Drag MP4s in, choose files, or choose a folder from the external drive.
+2. Click **Open network folder**, then **Choose folder** and select the preset `Jan 23 onwards` folder.
 3. Set clip start/end, choose `Yes`, `No`, or `Possible`, add pig/zone and notes.
 4. Export CSV.
 
-Use `x,y,width,height` for crop rectangles. Paste the external-drive folder into **Common video folder** when you want `/Volumes/...` paths preserved.
+Use `x,y,width,height` for crop rectangles. The network path is already preset.
 
 ## Viewing Tracker
 
-Queue a folder, then **Build tracker from queued files**. It tracks the selected start file back 1 week. Filename text like `watched` is ignored; only UI **finished** marks count.
+Queue the preset parent folder, then **Build tracker from queued files**. The fixed window is `2023-03-02 05:59:58` through `2023-03-09 05:59:58`. Only UI **finished** marks count.
 
 Coverage turns green only if queued files reach the required start timestamp and have no >45 minute gaps.
 

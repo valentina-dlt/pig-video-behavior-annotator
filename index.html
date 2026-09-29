@@ -47,6 +47,22 @@
       cursor: pointer;
     }
 
+    .button-link {
+      display: inline-flex;
+      align-items: center;
+      min-height: 38px;
+      padding: 8px 12px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--panel);
+      color: var(--ink);
+      text-decoration: none;
+    }
+
+    .button-link:hover {
+      border-color: #aab5ae;
+    }
+
     button:hover {
       border-color: #aab5ae;
     }
@@ -527,11 +543,12 @@
         <div class="mode-banner">Mode 1: Seizure Detection. Classification is intentionally deferred.</div>
         <div class="video-toolbar">
           <div class="file-zone" id="dropZone">
-            <strong>Choose or drop an MP4 video</strong>
-            <span>Drag MP4s from Finder, choose one video, or choose a folder from the external drive to build a review queue.</span>
+            <strong>Load the one-week video set</strong>
+            <span>The network location is preset. Click the shortcut, then select the opened parent folder with Choose folder.</span>
             <div class="row">
               <input id="videoInput" type="file" accept="video/mp4,video/*" multiple>
               <input id="folderInput" type="file" accept="video/mp4,video/*" webkitdirectory multiple>
+              <a id="networkFolderLink" class="button-link" href="file:///Volumes/INCR-SFARI_behaviour/Projects/CDKL5_Pigs/Pigs/Pig%20Videos/Videos%20up%20to%2010th%20March/Pens%201-12,%2013-24%20up%20to%2010%20March/Pens%201-12-%20Litter%202%20and%203-%20Jan%2023%20onwards/" target="_blank">Open network folder</a>
             </div>
             <div class="row">
               <button id="prevVideo" class="small" type="button">Previous video</button>
@@ -546,14 +563,12 @@
           <div class="grid-2">
             <label>
               Tracker start file
-              <input id="trackerStartFile" value="/Volumes/INCR-SFARI_behaviour/Projects/CDKL5_Pigs/Pigs/Pig Videos/Videos up to 10th March/Pens 1-12, 13-24 up to 10 March/Pens 1-12- Litter 2 and 3- Jan 23 onwards/230307-230309/2023-03-07 23-59-26.mp4">
+              <input id="trackerStartFile" value="/Volumes/INCR-SFARI_behaviour/Projects/CDKL5_Pigs/Pigs/Pig Videos/Videos up to 10th March/Pens 1-12, 13-24 up to 10 March/Pens 1-12- Litter 2 and 3- Jan 23 onwards/230307-230309/2023-03-09 05-59-58_w.mp4" readonly>
             </label>
             <label>
               Tracker window
               <select id="trackerDays">
                 <option value="7">1 week back</option>
-                <option value="3">3 days back</option>
-                <option value="1">1 day back</option>
               </select>
             </label>
           </div>
@@ -579,7 +594,7 @@
             </label>
             <label>
               Common video folder
-              <input id="commonFolder" list="folderHints" placeholder="/Volumes/INCR-SFARI_behaviour/Projects/CDKL5_Pigs/...">
+              <input id="commonFolder" list="folderHints" value="/Volumes/INCR-SFARI_behaviour/Projects/CDKL5_Pigs/Pigs/Pig Videos/Videos up to 10th March/Pens 1-12, 13-24 up to 10 March/Pens 1-12- Litter 2 and 3- Jan 23 onwards/" readonly>
               <datalist id="folderHints">
                 <option value="/Volumes/INCR-SFARI_behaviour/Projects/CDKL5_Pigs/Pigs/Pig Videos/Videos up to 10th March/All up to Jan 23/Litter 1- June- Nov 22/220711-220712/"></option>
               </datalist>
@@ -766,6 +781,9 @@
   </div>
 
   <script>
+    const VIDEO_ROOT = "/Volumes/INCR-SFARI_behaviour/Projects/CDKL5_Pigs/Pigs/Pig Videos/Videos up to 10th March/Pens 1-12, 13-24 up to 10 March/Pens 1-12- Litter 2 and 3- Jan 23 onwards/";
+    const TRACKER_START_FILE = `${VIDEO_ROOT}230307-230309/2023-03-09 05-59-58_w.mp4`;
+
     const behaviors = [
       { key: "Y", label: "Log seizure: Yes", detected: "Yes" },
       { key: "N", label: "Log seizure: No", detected: "No" },
@@ -856,6 +874,14 @@
       if (!match) return null;
       const [, year, month, day, hour, minute, second] = match.map(Number);
       return new Date(year, month - 1, day, hour, minute, second);
+    }
+
+    function fullVideoPath(value) {
+      const path = String(value || "");
+      if (!path || path.startsWith("/")) return path;
+      const rootName = VIDEO_ROOT.split("/").filter(Boolean).pop();
+      const relativePath = path.startsWith(`${rootName}/`) ? path.slice(rootName.length + 1) : path;
+      return `${VIDEO_ROOT}${relativePath}`;
     }
 
     function csvSafe(value) {
@@ -1053,10 +1079,11 @@
       const windowStart = new Date(startDate.getTime() - days * 24 * 60 * 60 * 1000);
       trackerRows = videoQueue
         .map(item => {
-          const timestamp = parseVideoDate(item.path || item.file.name);
+          const path = fullVideoPath(item.path || item.file.name);
+          const timestamp = parseVideoDate(path);
           return {
-            id: cleanWatchedName(item.path || item.file.name),
-            path: item.path || item.file.name,
+            id: cleanWatchedName(path),
+            path,
             filename: item.file.name,
             timestamp,
             file: item.file
@@ -1305,9 +1332,8 @@
       state.videoSize = file.size;
       state.duration = 0;
       state.maxViewed = 0;
-      const folder = els.commonFolder.value.trim();
       const browserPath = pathHint || file.webkitRelativePath || file.name;
-      els.sourcePath.value = folder && !browserPath.startsWith("/") ? `${folder.replace(/\/?$/, "/")}${browserPath}` : browserPath;
+      els.sourcePath.value = fullVideoPath(browserPath);
       update(`Loaded ${file.name}.`);
     }
 
@@ -1376,7 +1402,9 @@
       }));
       trackerFinished = draft.trackerFinished || draft.trackerWatched || trackerFinished;
       els.sourcePath.value = draft.fields?.source_path || "";
-      els.commonFolder.value = draft.fields?.common_video_folder || "";
+      els.commonFolder.value = draft.fields?.common_video_folder || VIDEO_ROOT;
+      els.trackerStartFile.value = TRACKER_START_FILE;
+      els.trackerDays.value = "7";
       els.reviewer.value = draft.fields?.reviewer || "";
       els.animalId.value = draft.fields?.animal_id || "";
       els.pigId.value = draft.fields?.pig_id || "";
@@ -1415,7 +1443,6 @@
       els.video.load();
       [
         els.sourcePath,
-        els.commonFolder,
         els.reviewer,
         els.animalId,
         els.pigId,
@@ -1432,6 +1459,9 @@
         els.description,
         els.clipFilename
       ].forEach(input => input.value = "");
+      els.commonFolder.value = VIDEO_ROOT;
+      els.trackerStartFile.value = TRACKER_START_FILE;
+      els.trackerDays.value = "7";
       localStorage.removeItem("pigVideoAnnotatorDraft");
       localStorage.removeItem("pigVideoTrackerWatched");
       localStorage.removeItem("pigVideoTrackerFinished");
