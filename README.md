@@ -4,16 +4,17 @@ Local browser tool for **Mode 1: Seizure Detection**. Classification/severity sc
 
 ## Use
 
-1. Open `index.html`, or double-click `Open Pig Annotator.command`.
-2. Click **Choose network folder** and select `Jan 23 onwards`. The tracker builds automatically.
-3. Set clip start/end, choose `Yes`, `No`, or `Possible`, add pig/zone and notes.
-4. Export CSV.
+1. Double-click `Open Pig Annotator.command`.
+2. Click **Choose Videos up to 10th March** and select that folder.
+3. Only March 2-9 filenames are queued; one video opens at a time.
+4. Set clip start/end, choose `Yes`, `No`, or `Possible`, add pig/zone and notes.
+5. Export CSV.
 
 Use `x,y,width,height` for crop rectangles. The network path is already preset.
 
 ## Viewing Tracker
 
-Queue the preset parent folder, then **Build tracker from queued files**. The fixed window is `2023-03-02 05:59:58` through `2023-03-09 05:59:58`. Only UI **finished** marks count.
+The fixed window is `2023-03-02 05:59:58` through `2023-03-09 05:59:58`. The tracker builds automatically. Only UI **finished** marks count.
 
 Coverage turns green only if queued files reach the required start timestamp and have no >45 minute gaps.
 

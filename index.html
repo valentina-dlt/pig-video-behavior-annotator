@@ -51,23 +51,6 @@
       border-color: #aab5ae;
     }
 
-    .file-picker {
-      display: inline-flex;
-      align-items: center;
-      min-height: 38px;
-      padding: 8px 12px;
-      border: 1px solid var(--green);
-      border-radius: 6px;
-      background: var(--green);
-      color: white;
-      cursor: pointer;
-      font-weight: 700;
-    }
-
-    .file-picker input {
-      display: none;
-    }
-
     button.primary {
       background: var(--green);
       border-color: var(--green);
@@ -545,13 +528,10 @@
         <div class="video-toolbar">
           <div class="file-zone" id="dropZone">
             <strong>Load the one-week video set</strong>
-            <span>Select <b>Jan 23 onwards</b>. The app will load and filter the correct week automatically.</span>
+            <span>Select <b>Videos up to 10th March</b>. Only March 2-9 filenames are queued; one video opens at a time.</span>
             <div class="row">
               <input id="videoInput" type="file" accept="video/mp4,video/*" multiple>
-              <label class="file-picker">
-                Choose network folder
-                <input id="folderInput" type="file" accept="video/mp4,video/*" webkitdirectory multiple>
-              </label>
+              <button id="loadPresetWeek" class="primary" type="button">Choose Videos up to 10th March</button>
             </div>
             <div class="row">
               <button id="prevVideo" class="small" type="button">Previous video</button>
@@ -807,7 +787,7 @@
 
     const els = {
       videoInput: document.getElementById("videoInput"),
-      folderInput: document.getElementById("folderInput"),
+      loadPresetWeek: document.getElementById("loadPresetWeek"),
       video: document.getElementById("video"),
       sourcePath: document.getElementById("sourcePath"),
       commonFolder: document.getElementById("commonFolder"),
@@ -850,6 +830,7 @@
 
     let videoQueue = [];
     let currentQueueIndex = -1;
+    let currentVideoUrl = "";
     let trackerRows = [];
     let trackerFinished = JSON.parse(localStorage.getItem("pigVideoTrackerFinished") || localStorage.getItem("pigVideoTrackerWatched") || "{}");
     let lastAutosaveAt = 0;
@@ -877,6 +858,17 @@
       if (!match) return null;
       const [, year, month, day, hour, minute, second] = match.map(Number);
       return new Date(year, month - 1, day, hour, minute, second);
+    }
+
+    function datedFolderOverlapsWeek(name) {
+      const matches = String(name).match(/^(\d{2})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})/);
+      if (!matches) return false;
+      const [, sy, sm, sd, ey, em, ed] = matches.map(Number);
+      const folderStart = new Date(2000 + sy, sm - 1, sd);
+      const folderEnd = new Date(2000 + ey, em - 1, ed, 23, 59, 59);
+      const weekStart = parseVideoDate(TRACKER_START_FILE).getTime() - 7 * 24 * 60 * 60 * 1000;
+      const weekEnd = parseVideoDate(TRACKER_START_FILE).getTime();
+      return folderEnd.getTime() >= weekStart && folderStart.getTime() <= weekEnd;
     }
 
     function fullVideoPath(value) {
@@ -1055,7 +1047,7 @@
       videoQueue.slice(0, 50).forEach((item, index) => {
         const row = document.createElement("div");
         row.className = `queue-item${index === currentQueueIndex ? " current" : ""}`;
-        row.innerHTML = `<span>${index === currentQueueIndex ? "Now: " : ""}${escapeHtml(item.path || item.file.name)}</span>`;
+        row.innerHTML = `<span>${index === currentQueueIndex ? "Now: " : ""}${escapeHtml(item.path || item.name || item.file?.name)}</span>`;
         const button = document.createElement("button");
         button.className = "small";
         button.type = "button";
@@ -1082,14 +1074,14 @@
       const windowStart = new Date(startDate.getTime() - days * 24 * 60 * 60 * 1000);
       trackerRows = videoQueue
         .map(item => {
-          const path = fullVideoPath(item.path || item.file.name);
+          const path = fullVideoPath(item.path || item.name || item.file?.name);
           const timestamp = parseVideoDate(path);
           return {
             id: cleanWatchedName(path),
             path,
-            filename: item.file.name,
+            filename: item.name || item.file?.name,
             timestamp,
-            file: item.file
+            queueId: item.id || path
           };
         })
         .filter(row => row.timestamp && row.timestamp >= windowStart && row.timestamp <= startDate)
@@ -1168,7 +1160,7 @@
         load.type = "button";
         load.textContent = "Load";
         load.addEventListener("click", () => {
-          const queueIndex = videoQueue.findIndex(item => item.file === row.file);
+          const queueIndex = videoQueue.findIndex(item => (item.id || item.path) === row.queueId);
           if (queueIndex >= 0) loadQueuedVideo(queueIndex);
         });
         item.append(checkbox, name, load);
@@ -1182,7 +1174,7 @@
         update("Load a queued video before marking finished.");
         return;
       }
-      const id = cleanWatchedName(current.path || current.file.name);
+      const id = cleanWatchedName(current.path || current.name || current.file?.name);
       trackerFinished[id] = new Date().toISOString();
       localStorage.setItem("pigVideoTrackerFinished", JSON.stringify(trackerFinished));
       renderTracker();
@@ -1228,10 +1220,47 @@
       return true;
     }
 
-    function loadQueuedVideo(index) {
+    async function loadPresetWeek() {
+      els.loadPresetWeek.disabled = true;
+      update("Waiting for the Videos up to 10th March folder...");
+      try {
+        if (!window.showDirectoryPicker) throw new Error("Use Google Chrome and open the app with its launcher.");
+        const library = await window.showDirectoryPicker({ mode: "read" });
+        const pens = await library.getDirectoryHandle("Pens 1-12, 13-24 up to 10 March");
+        const series = await pens.getDirectoryHandle("Pens 1-12- Litter 2 and 3- Jan 23 onwards");
+        const queued = [];
+        for await (const [folderName, folderHandle] of series.entries()) {
+          if (folderHandle.kind !== "directory" || !datedFolderOverlapsWeek(folderName)) continue;
+          for await (const [filename, fileHandle] of folderHandle.entries()) {
+            if (fileHandle.kind !== "file" || !/\.mp4$/i.test(filename)) continue;
+            const timestamp = parseVideoDate(filename);
+            const startDate = parseVideoDate(TRACKER_START_FILE);
+            const windowStart = new Date(startDate.getTime() - 7 * 24 * 60 * 60 * 1000);
+            if (!timestamp || timestamp < windowStart || timestamp > startDate) continue;
+            const path = `${VIDEO_ROOT}${folderName}/${filename}`;
+            queued.push({ id: path, name: filename, path, handle: fileHandle, timestamp });
+          }
+        }
+        videoQueue = queued.sort((a, b) => b.timestamp - a.timestamp);
+        currentQueueIndex = videoQueue.length ? 0 : -1;
+        renderQueue();
+        buildTracker();
+        if (videoQueue.length) await loadQueuedVideo(0);
+        update(`${videoQueue.length} filenames queued. Only the current video is open.`);
+      } catch (error) {
+        if (error.name !== "AbortError") update(`${error.message} Select the Videos up to 10th March folder.`);
+      } finally {
+        els.loadPresetWeek.disabled = false;
+      }
+    }
+
+    async function loadQueuedVideo(index) {
       if (!videoQueue[index]) return;
       currentQueueIndex = index;
-      loadVideo(videoQueue[index].file, videoQueue[index].path);
+      if (videoQueue[index].handle && !videoQueue[index].file) {
+        videoQueue[index].file = await videoQueue[index].handle.getFile();
+      }
+      loadVideo(videoQueue[index], videoQueue[index].path);
       renderQueue();
     }
 
@@ -1328,17 +1357,20 @@
       update(`Logged seizure ${event.seizureDetected || "unreviewed"} from ${formatTime(start)} to ${formatTime(end)}.`);
     }
 
-    function loadVideo(file, pathHint = "") {
-      if (!file) return;
-      const url = URL.createObjectURL(file);
+    function loadVideo(item, pathHint = "") {
+      if (!item) return;
+      const file = item.file || item;
+      if (currentVideoUrl) URL.revokeObjectURL(currentVideoUrl);
+      currentVideoUrl = URL.createObjectURL(file);
+      const url = currentVideoUrl;
       els.video.src = url;
-      state.videoName = file.name;
-      state.videoSize = file.size;
+      state.videoName = item.name || file.name;
+      state.videoSize = item.size || file.size || "";
       state.duration = 0;
       state.maxViewed = 0;
       const browserPath = pathHint || file.webkitRelativePath || file.name;
       els.sourcePath.value = fullVideoPath(browserPath);
-      update(`Loaded ${file.name}.`);
+      update(`Loaded ${state.videoName}.`);
     }
 
     function downloadCsv() {
@@ -1476,9 +1508,7 @@
     }
 
     els.videoInput.addEventListener("change", event => queueFiles(event.target.files));
-    els.folderInput.addEventListener("change", event => {
-      if (queueFiles(event.target.files)) buildTracker();
-    });
+    els.loadPresetWeek.addEventListener("click", loadPresetWeek);
     els.video.addEventListener("loadedmetadata", () => update("Video metadata loaded."));
     els.video.addEventListener("timeupdate", () => update());
     els.video.addEventListener("ratechange", () => update());
