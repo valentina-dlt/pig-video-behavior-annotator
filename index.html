@@ -345,6 +345,21 @@
       padding: 8px;
     }
 
+    .video-progress-summary {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--line);
+      background: #f1f8f4;
+    }
+
+    .video-progress-summary .row {
+      justify-content: space-between;
+    }
+
+    .video-progress-summary strong {
+      font-size: 18px;
+      color: var(--green);
+    }
+
     .side .metric {
       padding: 6px 4px;
       text-align: center;
@@ -793,6 +808,13 @@
 
       <aside class="side">
         <section class="panel">
+          <div class="video-progress-summary">
+            <div class="row">
+              <strong id="finishedVideoSummary">Finished 0 / 0 videos</strong>
+              <span class="subtle" id="finishedVideoPercent">0%</span>
+            </div>
+            <div class="tracker-progress" aria-hidden="true"><div id="visibleVideoProgressBar"></div></div>
+          </div>
           <div class="metrics">
             <div class="metric"><b id="eventCount">0</b><span>events</span></div>
             <div class="metric"><b id="minutesDone">0</b><span>minutes viewed</span></div>
@@ -1455,7 +1477,11 @@
       const finishedCount = trackerRows.filter(row => trackerFinished[row.id]).length;
       const remainingCount = trackerRows.length - finishedCount;
       els.trackerSummary.textContent = trackerRows.length ? `${remainingCount} remaining · ${finishedCount} finished · ${trackerRows.length} total` : "Tracker empty.";
-      document.getElementById("trackerProgressBar").style.width = trackerRows.length ? `${(finishedCount / trackerRows.length) * 100}%` : "0%";
+      const finishedPercent = trackerRows.length ? (finishedCount / trackerRows.length) * 100 : 0;
+      document.getElementById("trackerProgressBar").style.width = `${finishedPercent}%`;
+      document.getElementById("visibleVideoProgressBar").style.width = `${finishedPercent}%`;
+      document.getElementById("finishedVideoSummary").textContent = `Finished ${finishedCount} / ${trackerRows.length} videos`;
+      document.getElementById("finishedVideoPercent").textContent = `${Math.round(finishedPercent)}%`;
       const coverage = analyzeTrackerCoverage();
       els.coverageStatus.className = `coverage-box ${coverage.ok ? "ok" : "warn"}`;
       els.coverageStatus.textContent = coverage.text;
