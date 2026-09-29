@@ -162,8 +162,6 @@
 
     .video-panel {
       overflow: hidden;
-      display: grid;
-      grid-template-rows: auto 1fr auto;
       min-height: calc(100vh - 100px);
     }
 
@@ -871,6 +869,19 @@
       return folderEnd.getTime() >= weekStart && folderStart.getTime() <= weekEnd;
     }
 
+    async function findSeriesFolder(selectedFolder) {
+      const libraryName = "Videos up to 10th March";
+      const pensName = "Pens 1-12, 13-24 up to 10 March";
+      const seriesName = "Pens 1-12- Litter 2 and 3- Jan 23 onwards";
+      if (selectedFolder.name === seriesName) return selectedFolder;
+      if (selectedFolder.name === pensName) return selectedFolder.getDirectoryHandle(seriesName);
+      if (selectedFolder.name === libraryName) {
+        const pens = await selectedFolder.getDirectoryHandle(pensName);
+        return pens.getDirectoryHandle(seriesName);
+      }
+      throw new Error(`Selected ${selectedFolder.name}. Choose ${libraryName} or ${seriesName}.`);
+    }
+
     function fullVideoPath(value) {
       const path = String(value || "");
       if (!path || path.startsWith("/")) return path;
@@ -1225,9 +1236,8 @@
       update("Waiting for the Videos up to 10th March folder...");
       try {
         if (!window.showDirectoryPicker) throw new Error("Use Google Chrome and open the app with its launcher.");
-        const library = await window.showDirectoryPicker({ mode: "read" });
-        const pens = await library.getDirectoryHandle("Pens 1-12, 13-24 up to 10 March");
-        const series = await pens.getDirectoryHandle("Pens 1-12- Litter 2 and 3- Jan 23 onwards");
+        const selectedFolder = await window.showDirectoryPicker({ mode: "read" });
+        const series = await findSeriesFolder(selectedFolder);
         const queued = [];
         for await (const [folderName, folderHandle] of series.entries()) {
           if (folderHandle.kind !== "directory" || !datedFolderOverlapsWeek(folderName)) continue;
@@ -1242,6 +1252,7 @@
           }
         }
         videoQueue = queued.sort((a, b) => b.timestamp - a.timestamp);
+        if (!videoQueue.length) throw new Error("No March 2-9 MP4 filenames were found in the selected folder.");
         currentQueueIndex = videoQueue.length ? 0 : -1;
         renderQueue();
         buildTracker();
