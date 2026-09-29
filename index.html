@@ -2241,34 +2241,38 @@
     document.addEventListener("keydown", event => {
       const active = document.activeElement;
       const isTyping = active && ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName);
-      if (isTyping) return;
-      if (event.key.toLowerCase() === "y") runBehaviorAction(behaviors[0]);
-      if (event.key.toLowerCase() === "n") runBehaviorAction(behaviors[1]);
-      if (event.key === "?") runBehaviorAction(behaviors[2]);
-      if (event.key === "[") setClipPoint("start");
-      if (event.key === "]") setClipPoint("end");
-      if (event.key.toLowerCase() === "c") copyCommand();
-      if (event.key === " ") {
-        event.preventDefault();
-        els.video.paused ? els.video.play() : els.video.pause();
-      }
-      if (event.key.toLowerCase() === "z") {
-        state.events.pop();
-        state.points = Math.max(0, state.points - 10);
-        update("Undid last event.");
-      }
-      if (event.key === "ArrowLeft") {
-        els.video.currentTime = Math.max(0, els.video.currentTime - 5);
-      }
-      if (event.key === "ArrowRight") {
-        els.video.currentTime = Math.min(els.video.duration || Infinity, els.video.currentTime + 5);
-      }
-      if (event.key.toLowerCase() === "b") {
-        document.getElementById("toggleButtons").click();
-      }
-      if (event.key.toLowerCase() === "p") {
-        window.print();
-      }
+      if (isTyping || event.metaKey || event.ctrlKey || event.altKey) return;
+
+      const actions = {
+        KeyY: () => runBehaviorAction(behaviors[0]),
+        KeyN: () => runBehaviorAction(behaviors[1]),
+        Slash: () => runBehaviorAction(behaviors[2]),
+        BracketLeft: () => setClipPoint("start"),
+        BracketRight: () => setClipPoint("end"),
+        KeyC: copyCommand,
+        Space: () => els.video.paused
+          ? els.video.play().catch(() => update("Chrome could not start this video."))
+          : els.video.pause(),
+        KeyZ: () => {
+          state.events.pop();
+          state.points = Math.max(0, state.points - 10);
+          update("Undid last event.");
+        },
+        ArrowLeft: () => {
+          els.video.currentTime = Math.max(0, els.video.currentTime - 5);
+        },
+        ArrowRight: () => {
+          els.video.currentTime = Math.min(els.video.duration || Infinity, els.video.currentTime + 5);
+        },
+        KeyB: () => document.getElementById("toggleButtons").click(),
+        KeyP: () => window.print()
+      };
+
+      const action = actions[event.code];
+      if (!action) return;
+      event.preventDefault();
+      if (event.repeat && !["ArrowLeft", "ArrowRight"].includes(event.code)) return;
+      action();
     });
 
     renderButtons();
