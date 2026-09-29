@@ -592,7 +592,6 @@
           </div>
           <div class="row" style="margin-top: 10px;">
             <button id="buildTracker" type="button">Build tracker from queued files</button>
-            <button id="markCurrentFinished" type="button">Finish + next</button>
             <button id="nextUnfinished" type="button">Load next unfinished</button>
             <button id="exportTrackerCsv" type="button">Export tracker CSV</button>
             <span class="subtle" id="trackerSummary">Tracker empty.</span>
@@ -662,6 +661,7 @@
               <button id="forward5" type="button">+5s</button>
               <button id="speedDown" type="button">Speed -</button>
               <button id="speedUp" type="button">Speed +</button>
+              <button id="markCurrentFinished" type="button">Finish + next</button>
               <span class="subtle" id="timeReadout">00:00 / 00:00 at 1.00x</span>
             </div>
           </div>
@@ -806,6 +806,7 @@
     const FOLDER_DB_NAME = "pig-video-annotator";
     const FOLDER_STORE_NAME = "folder-handles";
     const FOLDER_HANDLE_KEY = "videos-up-to-10-march";
+    const PLAYBACK_RATES = [0.25, 0.5, 1, 1.5, 2, 3, 4, 6, 8, 12, 16];
 
     const behaviors = [
       { key: "Y", label: "Log seizure: Yes", detected: "Yes" },
@@ -874,6 +875,7 @@
     let trackerRows = [];
     let trackerFinished = JSON.parse(localStorage.getItem("pigVideoTrackerFinished") || localStorage.getItem("pigVideoTrackerWatched") || "{}");
     let showFinished = false;
+    let preferredPlaybackRate = Number(localStorage.getItem("pigVideoPlaybackRate")) || 1;
     let lastAutosaveAt = 0;
     let lastAutosaveText = "";
 
@@ -887,6 +889,19 @@
       const m = Math.floor((seconds % 3600) / 60);
       const s = Math.floor(seconds % 60);
       return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+    }
+
+    function changePlaybackRate(direction) {
+      const current = els.video.playbackRate || preferredPlaybackRate;
+      const index = direction > 0
+        ? PLAYBACK_RATES.findIndex(rate => rate > current + 0.001)
+        : PLAYBACK_RATES.findLastIndex(rate => rate < current - 0.001);
+      const nextIndex = index < 0 ? (direction > 0 ? PLAYBACK_RATES.length - 1 : 0) : index;
+      preferredPlaybackRate = PLAYBACK_RATES[nextIndex];
+      els.video.defaultPlaybackRate = preferredPlaybackRate;
+      els.video.playbackRate = preferredPlaybackRate;
+      localStorage.setItem("pigVideoPlaybackRate", String(preferredPlaybackRate));
+      update(`Playback speed set to ${preferredPlaybackRate}x.`);
     }
 
     function cleanWatchedName(name) {
@@ -1563,6 +1578,8 @@
       currentVideoUrl = URL.createObjectURL(file);
       const url = currentVideoUrl;
       els.video.src = url;
+      els.video.defaultPlaybackRate = preferredPlaybackRate;
+      els.video.playbackRate = preferredPlaybackRate;
       state.videoName = item.name || file.name;
       state.videoSize = item.size || file.size || "";
       state.duration = 0;
@@ -1708,9 +1725,17 @@
 
     els.videoInput.addEventListener("change", event => queueFiles(event.target.files));
     els.loadPresetWeek.addEventListener("click", loadPresetWeek);
-    els.video.addEventListener("loadedmetadata", () => update("Video metadata loaded."));
+    els.video.addEventListener("loadedmetadata", () => {
+      els.video.defaultPlaybackRate = preferredPlaybackRate;
+      els.video.playbackRate = preferredPlaybackRate;
+      update(`Video loaded at ${preferredPlaybackRate}x.`);
+    });
     els.video.addEventListener("timeupdate", () => update());
-    els.video.addEventListener("ratechange", () => update());
+    els.video.addEventListener("ratechange", () => {
+      preferredPlaybackRate = els.video.playbackRate;
+      localStorage.setItem("pigVideoPlaybackRate", String(preferredPlaybackRate));
+      update();
+    });
     els.video.addEventListener("ended", () => {
       markCurrentFinished();
       update("Playback ended; moved to the next unfinished video.");
@@ -1775,10 +1800,10 @@
       els.video.currentTime = Math.min(els.video.duration || Infinity, els.video.currentTime + 5);
     });
     document.getElementById("speedDown").addEventListener("click", () => {
-      els.video.playbackRate = Math.max(0.25, els.video.playbackRate - 0.25);
+      changePlaybackRate(-1);
     });
     document.getElementById("speedUp").addEventListener("click", () => {
-      els.video.playbackRate = Math.min(4, els.video.playbackRate + 0.25);
+      changePlaybackRate(1);
     });
     document.getElementById("prevVideo").addEventListener("click", () => {
       if (currentQueueIndex > 0) loadQueuedVideo(currentQueueIndex - 1);
