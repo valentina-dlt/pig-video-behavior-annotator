@@ -764,6 +764,9 @@
   <script>
     const VIDEO_ROOT = "/Volumes/INCR-SFARI_behaviour/Projects/CDKL5_Pigs/Pigs/Pig Videos/Videos up to 10th March/Pens 1-12, 13-24 up to 10 March/Pens 1-12- Litter 2 and 3- Jan 23 onwards/";
     const TRACKER_START_FILE = `${VIDEO_ROOT}230307-230309/2023-03-09 05-59-58_w.mp4`;
+    const FOLDER_DB_NAME = "pig-video-annotator";
+    const FOLDER_STORE_NAME = "folder-handles";
+    const FOLDER_HANDLE_KEY = "videos-up-to-10-march";
 
     const behaviors = [
       { key: "Y", label: "Log seizure: Yes", detected: "Yes" },
@@ -888,6 +891,34 @@
       const rootName = VIDEO_ROOT.split("/").filter(Boolean).pop();
       const relativePath = path.startsWith(`${rootName}/`) ? path.slice(rootName.length + 1) : path;
       return `${VIDEO_ROOT}${relativePath}`;
+    }
+
+    function folderDatabase() {
+      return new Promise((resolve, reject) => {
+        const request = indexedDB.open(FOLDER_DB_NAME, 1);
+        request.onupgradeneeded = () => request.result.createObjectStore(FOLDER_STORE_NAME);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    }
+
+    async function savedFolderHandle() {
+      const database = await folderDatabase();
+      return new Promise((resolve, reject) => {
+        const request = database.transaction(FOLDER_STORE_NAME).objectStore(FOLDER_STORE_NAME).get(FOLDER_HANDLE_KEY);
+        request.onsuccess = () => resolve(request.result || null);
+        request.onerror = () => reject(request.error);
+      });
+    }
+
+    async function rememberFolderHandle(handle) {
+      const database = await folderDatabase();
+      return new Promise((resolve, reject) => {
+        const transaction = database.transaction(FOLDER_STORE_NAME, "readwrite");
+        transaction.objectStore(FOLDER_STORE_NAME).put(handle, FOLDER_HANDLE_KEY);
+        transaction.oncomplete = resolve;
+        transaction.onerror = () => reject(transaction.error);
+      });
     }
 
     function csvSafe(value) {
@@ -1231,35 +1262,79 @@
       return true;
     }
 
-    async function loadPresetWeek() {
+    async function queueSavedWeek(selectedFolder) {
+      const series = await findSeriesFolder(selectedFolder);
+      const queued = [];
+      for await (const [folderName, folderHandle] of series.entries()) {
+        if (folderHandle.kind !== "directory" || !datedFolderOverlapsWeek(folderName)) continue;
+        for await (const [filename, fileHandle] of folderHandle.entries()) {
+          if (fileHandle.kind !== "file" || !/\.mp4$/i.test(filename)) continue;
+          const timestamp = parseVideoDate(filename);
+          const startDate = parseVideoDate(TRACKER_START_FILE);
+          const windowStart = new Date(startDate.getTime() - 7 * 24 * 60 * 60 * 1000);
+          if (!timestamp || timestamp < windowStart || timestamp > startDate) continue;
+          const path = `${VIDEO_ROOT}${folderName}/${filename}`;
+          queued.push({ id: path, name: filename, path, handle: fileHandle, timestamp });
+        }
+      }
+      videoQueue = queued.sort((a, b) => b.timestamp - a.timestamp);
+      if (!videoQueue.length) throw new Error("No March 2-9 MP4 filenames were found in the saved folder.");
+      currentQueueIndex = 0;
+      renderQueue();
+      buildTracker();
+      await loadQueuedVideo(0);
+      els.loadPresetWeek.textContent = "Folder connected";
+      update(`${videoQueue.length} filenames queued from the remembered folder. Only the current video is open.`);
+    }
+
+    async function chooseOrReconnectFolder() {
       els.loadPresetWeek.disabled = true;
-      update("Waiting for the Videos up to 10th March folder...");
       try {
         if (!window.showDirectoryPicker) throw new Error("Use Google Chrome and open the app with its launcher.");
-        const selectedFolder = await window.showDirectoryPicker({ mode: "read" });
-        const series = await findSeriesFolder(selectedFolder);
-        const queued = [];
-        for await (const [folderName, folderHandle] of series.entries()) {
-          if (folderHandle.kind !== "directory" || !datedFolderOverlapsWeek(folderName)) continue;
-          for await (const [filename, fileHandle] of folderHandle.entries()) {
-            if (fileHandle.kind !== "file" || !/\.mp4$/i.test(filename)) continue;
-            const timestamp = parseVideoDate(filename);
-            const startDate = parseVideoDate(TRACKER_START_FILE);
-            const windowStart = new Date(startDate.getTime() - 7 * 24 * 60 * 60 * 1000);
-            if (!timestamp || timestamp < windowStart || timestamp > startDate) continue;
-            const path = `${VIDEO_ROOT}${folderName}/${filename}`;
-            queued.push({ id: path, name: filename, path, handle: fileHandle, timestamp });
+        let selectedFolder = await savedFolderHandle();
+        let shouldRemember = false;
+        if (selectedFolder) {
+          const permission = await selectedFolder.queryPermission({ mode: "read" });
+          if (permission !== "granted") {
+            const requested = await selectedFolder.requestPermission({ mode: "read" });
+            if (requested !== "granted") throw new Error("Folder access was not granted.");
           }
+        } else {
+          selectedFolder = await window.showDirectoryPicker({
+            id: FOLDER_HANDLE_KEY,
+            mode: "read"
+          });
+          shouldRemember = true;
         }
-        videoQueue = queued.sort((a, b) => b.timestamp - a.timestamp);
-        if (!videoQueue.length) throw new Error("No March 2-9 MP4 filenames were found in the selected folder.");
-        currentQueueIndex = videoQueue.length ? 0 : -1;
-        renderQueue();
-        buildTracker();
-        if (videoQueue.length) await loadQueuedVideo(0);
-        update(`${videoQueue.length} filenames queued. Only the current video is open.`);
+        await queueSavedWeek(selectedFolder);
+        if (shouldRemember) await rememberFolderHandle(selectedFolder);
       } catch (error) {
-        if (error.name !== "AbortError") update(`${error.message} Select the Videos up to 10th March folder.`);
+        if (error.name !== "AbortError") update(error.message);
+      } finally {
+        els.loadPresetWeek.disabled = false;
+      }
+    }
+
+    async function restoreRememberedFolder() {
+      try {
+        const selectedFolder = await savedFolderHandle();
+        if (!selectedFolder) return;
+        if (await selectedFolder.queryPermission({ mode: "read" }) === "granted") {
+          await queueSavedWeek(selectedFolder);
+          return;
+        }
+        els.loadPresetWeek.textContent = "Reconnect remembered folder";
+        update("Folder remembered. Click reconnect, then choose Allow on every visit.");
+      } catch (error) {
+        update(`Could not restore the remembered folder: ${error.message}`);
+      }
+    }
+
+    async function loadPresetWeek() {
+      els.loadPresetWeek.disabled = true;
+      update("Reading the remembered folder...");
+      try {
+        await chooseOrReconnectFolder();
       } finally {
         els.loadPresetWeek.disabled = false;
       }
@@ -1647,6 +1722,7 @@
     if (getDraft()) {
       loadDraft(true);
     }
+    restoreRememberedFolder();
     window.addEventListener("beforeunload", () => saveDraft(true));
     update();
   </script>

@@ -5,7 +5,7 @@ Local browser tool for **Mode 1: Seizure Detection**. Classification/severity sc
 ## Use
 
 1. Double-click `Open Pig Annotator.command`.
-2. Click **Choose Videos up to 10th March** and select that folder.
+2. Select **Videos up to 10th March** once. On reconnect, choose **Allow on every visit**.
 3. Only March 2-9 filenames are queued; one video opens at a time.
 4. Set clip start/end, choose `Yes`, `No`, or `Possible`, add pig/zone and notes.
 5. Export CSV.
