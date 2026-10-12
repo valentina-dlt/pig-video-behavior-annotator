@@ -46,3 +46,19 @@ Batch clips go to `exported_clips/`.
 ## Autosave
 
 The local Python server now automatically saves **session_data/session.json** and **session_data/seizure_details.csv** after changes. Each file has a **.bak** previous-version backup. Chrome also retains a fallback draft. The status bar confirms durable saves or reports errors. On a new Mac, choose the mounted video folder again; session data is local and is intentionally not committed to GitHub. Copy your session_data directory from the old Mac to retain your actual session. The launcher locates the project directory automatically.
+
+## Moving sessions between devices
+
+Use **Export session.json** on the source Mac, transfer that file, and use **Import session.json** on the destination Mac. The imported file replaces the active session after confirmation, then the local server persists it to `session_data/session.json` and regenerates `session_data/seizure_details.csv`. Select the mounted video folder again for playback. Exporting the CSV alone does not restore full tracker state.
+
+## Updating without downloading ZIP files
+
+Install a Git clone once (instead of a GitHub ZIP download):
+
+```sh
+cd "$HOME/Documents"
+git clone https://github.com/valentina-dlt/pig-video-behavior-annotator.git Pig-Video-Annotator
+chmod +x "$HOME/Documents/Pig-Video-Annotator/Open Pig Annotator.command"
+```
+
+Double-click the `.command` launcher for subsequent uses. A Git-clone installation checks for updates with `git pull --ff-only` before opening; a downloaded ZIP has no Git metadata and cannot update this way. Do not delete the old `session_data` directory or Chrome draft until your session has been migrated. Restart an already-running Python server to apply server-code updates. GitHub hosting itself cannot access the local SMB-mounted video files or write local session files.
