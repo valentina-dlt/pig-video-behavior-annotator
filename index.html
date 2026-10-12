@@ -785,6 +785,9 @@
         <button id="exportCsv" class="primary" type="button">Export CSV</button>
         <button id="saveSession" type="button">Save Now</button>
         <button id="loadSession" type="button">Restore Draft</button>
+        <button id="exportSessionJson" type="button">Export session.json</button>
+        <button id="importSessionJson" type="button">Import session.json</button>
+        <input id="sessionJsonFile" type="file" accept=".json,application/json" hidden>
         <button id="clearAll" class="danger" type="button">Clear</button>
       </div>
     </header>
@@ -1922,6 +1925,44 @@
       });
     }
 
+    function exportSessionJson() {
+      saveDraft(true);
+      const blob = new Blob([JSON.stringify(getDraft(), null, 2) + "\n"],
+                            {type: "application/json"});
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = "session.json";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      update("Portable session.json exported.");
+    }
+
+    async function importSessionJson(event) {
+      const file = event.target.files?.[0];
+      event.target.value = "";
+      if (!file) return;
+      try {
+        const imported = JSON.parse(await file.text());
+        if (!imported || typeof imported !== "object" ||
+            !imported.state || !Array.isArray(imported.state.events) ||
+            !Array.isArray(imported.trackerRows) ||
+            !imported.trackerFinished || typeof imported.trackerFinished !== "object") {
+          throw new Error("This is not a valid PiG Annotator session.json");
+        }
+        const ok = confirm("Replace the current session with " + file.name +
+          "? The existing disk session will be backed up. Export the current session first if you want a portable copy.");
+        if (!ok) return;
+        clearTimeout(diskSaveTimer);
+        localStorage.setItem("pigVideoAnnotatorDraft", JSON.stringify(imported));
+        loadDraft(true);
+        saveDraft(true);
+        await flushDiskSave();
+        update("Imported session from " + file.name + ". Re-select your mounted video folder to resume.");
+      } catch (err) {
+        update("Session import failed: " + err.message);
+      }
+    }
+
     function downloadCsv() {
       const csv = makeCsv();
       const base = (state.videoName || "pig-video-annotations").replace(/\.[^.]+$/, "");
@@ -2162,6 +2203,10 @@
 
     document.getElementById("exportCsv").addEventListener("click", downloadCsv);
     document.getElementById("copyCsv").addEventListener("click", copyCsv);
+    document.getElementById("exportSessionJson").addEventListener("click", exportSessionJson);
+    document.getElementById("importSessionJson").addEventListener("click", () =>
+      document.getElementById("sessionJsonFile").click());
+    document.getElementById("sessionJsonFile").addEventListener("change", importSessionJson);
     document.getElementById("markCurrentFinished").addEventListener("click", markCurrentFinished);
     document.getElementById("undoLatestFinished").addEventListener("click", undoLatestFinish);
     document.getElementById("nextUnfinished").addEventListener("click", loadNextUnfinished);
