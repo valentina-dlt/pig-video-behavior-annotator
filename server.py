@@ -67,6 +67,12 @@ class Handler(SimpleHTTPRequestHandler):
         except ValueError as exc:
             return self.respond(400, {"error": str(exc)})
         if not SESSION_PATH.exists():
+            legacy = DATA_DIR / "session.json"
+            if parse_qs(parsed.query).get("pig", ["17"])[0] == "17" and legacy.exists():
+                try:
+                    return self.respond(200, {"exists": True, "session": json.loads(legacy.read_text(encoding="utf-8")), "legacy": True})
+                except (ValueError, OSError) as exc:
+                    return self.respond(500, {"error": "Legacy session unreadable: " + str(exc)})
             return self.respond(200, {"exists": False})
         try:
             session = json.loads(SESSION_PATH.read_text(encoding="utf-8"))
