@@ -70,4 +70,6 @@ The **Update from GitHub** toolbar button saves the active pig first, checks the
 
 ## Laptop viewing layout
 
-Session controls start minimized. Use **Show session controls** in the compact top bar to access updates, pig selection, saving and imports; **Hide session controls** returns the space to the video. This preference is remembered on this browser. Autosave status stays visible and saving continues while controls are hidden. On laptop-width screens, the video fits the available screen height and the annotation sidebar scrolls independently.
+Session controls start minimized. Use **Show session controls** in the compact top bar to access updates, pig selection, saving and imports; **Hide session controls** returns the space to the video. This preference is remembered on this browser. Autosave status stays visible and saving continues while controls are hidden. On laptop-width screens, the video fits the available screen height and the annotation sidebar stays in the normal page layout with compact controls and no separate scrollbar.
+
+The **Video setup & worklist** toggle shares the compact top bar with session controls. The events preview wraps long notes within the sidebar width. Session points have been removed.

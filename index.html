@@ -386,7 +386,7 @@
     }
 
     .side .metrics {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 4px;
       padding: 8px;
     }
@@ -515,6 +515,15 @@
       border-color: #e4d2ad;
     }
 
+    .table-wrap table { width: 100%; table-layout: fixed; }
+    .table-wrap th, .table-wrap td { white-space: normal; overflow-wrap: anywhere; padding: 6px 4px; }
+    .table-wrap td.note { min-width: 0; }
+    .table-wrap th:nth-child(1) { width: 24px; }
+    .table-wrap th:nth-child(2) { width: 52px; }
+    .table-wrap th:nth-child(3) { width: 56px; }
+    .table-wrap th:nth-child(5) { width: 54px; }
+    .table-wrap button { max-width: 100%; padding: 4px; font-size: 11px; }
+
     .table-wrap {
       overflow: auto;
       max-height: 360px;
@@ -547,7 +556,7 @@
 
     td.note {
       white-space: normal;
-      min-width: 160px;
+      min-width: 0;
     }
 
     .kbd {
@@ -739,7 +748,19 @@
       .layout { grid-template-columns: minmax(0, 1fr) 300px; }
       .video-stage { min-height: 220px; height: max(220px, calc(100dvh - var(--review-chrome-height, 250px))); }
       video { height: 100%; max-height: 100%; object-fit: contain; }
-      .side { max-height: max(320px, calc(100dvh - var(--review-top-height, 100px))); overflow-y: auto; scrollbar-gutter: stable; }
+      .side { gap: 6px; }
+      .side .side-section { padding: 7px 8px; }
+      .side .video-progress-summary { padding: 7px 8px; }
+      .side .video-progress-summary strong { font-size: 15px; }
+      .side .metrics { padding: 5px; }
+      .side .metric { padding: 4px 3px; }
+      .side .metric b { font-size: 14px; }
+      .side details > summary { padding: 7px 8px; font-size: 12px; }
+      .side .quick-actions .behavior-grid { gap: 5px; }
+      .side .quick-actions .behavior-grid button { min-height: 32px; }
+      .side #description { min-height: 34px; height: 34px; }
+      .side .status { padding: 5px 8px; }
+
     }
     @media (max-width: 980px) {
       .video-stage { min-height: 220px; }
@@ -811,6 +832,7 @@
       <div class="header-main">
         <h1>PiG Annotator</h1>
         <span class="autosave-pill" id="autosaveStatus" role="status" aria-live="polite">Autosave on</span>
+        <button id="toggleWorklist" type="button" aria-expanded="false" aria-controls="setupPanel">Video setup &amp; worklist ▸</button>
         <button id="toggleToolbar" type="button" aria-expanded="false" aria-controls="sessionToolbar">Show session controls</button>
       </div>
       <div class="header-actions" id="sessionToolbar" hidden>
@@ -830,8 +852,7 @@
       </div>
     </header>
 
-    <details class="panel setup-panel" id="setupPanel">
-      <summary>Video setup and worklist</summary>
+    <section class="panel setup-panel" id="setupPanel" hidden>
       <div class="mode-banner">Mode 1: Seizure Detection. Classification is intentionally deferred.</div>
       <div class="video-toolbar">
         <div class="file-zone" id="dropZone">
@@ -857,7 +878,7 @@
         <div class="coverage-box" id="coverageStatus">Coverage not checked.</div>
         <div class="tracker-list" id="trackerList"></div>
       </div>
-    </details>
+    </section>
 
     <main class="layout">
       <section class="panel video-panel">
@@ -906,7 +927,6 @@
             <div class="metric"><b id="eventCount">0</b><span>events</span></div>
             <div class="metric"><b id="minutesDone">0</b><span>minutes viewed</span></div>
             <div class="metric"><b id="clipProgress">0%</b><span>clip progress</span></div>
-            <div class="metric"><b id="streakCount">0</b><span>session points</span></div>
           </div>
           <details class="compact-section">
             <summary>File and session details</summary>
@@ -1051,6 +1071,15 @@
     let FOLDER_HANDLE_KEY = "videos-up-to-10-march";
     const PLAYBACK_RATES = [0.25, 0.5, 1, 1.5, 2, 3, 4, 6, 8, 12, 16];
 
+    const worklistToggle = document.getElementById("toggleWorklist");
+    const setupPanel = document.getElementById("setupPanel");
+    function setWorklistExpanded(expanded) {
+      setupPanel.hidden = !expanded;
+      worklistToggle.setAttribute("aria-expanded", String(expanded));
+      worklistToggle.textContent = expanded ? "Video setup & worklist ▾" : "Video setup & worklist ▸";
+    }
+    worklistToggle.addEventListener("click", () => setWorklistExpanded(setupPanel.hidden));
+
     const toolbarToggle = document.getElementById("toggleToolbar");
     const sessionToolbar = document.getElementById("sessionToolbar");
     function setToolbarExpanded(expanded) {
@@ -1090,7 +1119,6 @@
       videoSize: "",
       duration: 0,
       maxViewed: 0,
-      points: 0
     };
 
     const els = {
@@ -1132,7 +1160,6 @@
       eventCount: document.getElementById("eventCount"),
       minutesDone: document.getElementById("minutesDone"),
       clipProgress: document.getElementById("clipProgress"),
-      streakCount: document.getElementById("streakCount"),
       timeReadout: document.getElementById("timeReadout"),
       zoomReadout: document.getElementById("zoomReadout"),
       volumeControl: document.getElementById("volumeControl"),
@@ -1744,7 +1771,7 @@
       loadQueuedVideo(0);
       renderQueue();
       buildTracker();
-      document.getElementById("setupPanel").open = false;
+      setWorklistExpanded(false);
       return true;
     }
 
@@ -1777,7 +1804,7 @@
       buildTracker();
       await loadQueuedVideo(0);
       els.loadPresetWeek.textContent = "Folder connected";
-      document.getElementById("setupPanel").open = false;
+      setWorklistExpanded(false);
       update(videoQueue.length + " videos queued for Pig " + activePig +
         (repeatsRemoved ? " (" + repeatsRemoved + " duplicate timestamps removed)" : ""));
     }
@@ -1907,7 +1934,6 @@
       document.getElementById("eventsSummary").textContent = `Events (${state.events.length})`;
       els.minutesDone.textContent = Math.floor(state.maxViewed / 60);
       els.clipProgress.textContent = `${Math.round(progress)}%`;
-      els.streakCount.textContent = state.points;
       els.timeReadout.textContent = `${formatTime(els.video.currentTime)} / ${formatTime(state.duration)} at ${els.video.playbackRate.toFixed(2)}x`;
       els.scrubberTime.textContent = `${formatTime(els.video.currentTime)} / ${formatTime(state.duration)}`;
       els.videoScrubber.max = Number.isFinite(state.duration) ? String(state.duration) : "0";
@@ -1962,7 +1988,6 @@
         loggedAt: new Date().toISOString()
       };
       state.events.push(event);
-      state.points += 10;
       els.description.value = "";
       update(isSeizure
         ? `Logged seizure ${event.seizureDetected || "unreviewed"} from ${formatTime(start)} to ${formatTime(end)}.`
@@ -2073,8 +2098,7 @@
         Object.keys(source).slice(0, 15).join(", "));
       const stateData = legacy.state && typeof legacy.state === "object" ? legacy.state : {};
       return {
-        state: {...state, ...stateData, events,
-          points: Number(stateData.points ?? legacy.points ?? events.length * 10)},
+        state: {...state, ...stateData, events},
         trackerRows: Array.isArray(legacy.trackerRows) ? legacy.trackerRows : [],
         trackerFinished: legacy.trackerFinished || legacy.trackerWatched || {},
         fields: legacy.fields || legacy.metadata || {},
@@ -2226,7 +2250,6 @@
       state.videoSize = "";
       state.duration = 0;
       state.maxViewed = 0;
-      state.points = 0;
       trackerRows = [];
       trackerFinished = {};
       videoQueue = [];
@@ -2430,7 +2453,6 @@
       state.videoSize = "";
       state.duration = 0;
       state.maxViewed = 0;
-      state.points = 0;
       trackerRows = [];
       trackerFinished = {};
       els.video.removeAttribute("src");
@@ -2538,7 +2560,6 @@
     document.getElementById("clearAll").addEventListener("click", clearAll);
     document.getElementById("undo").addEventListener("click", () => {
       const removed = state.events.pop();
-      if (removed) state.points = Math.max(0, state.points - 10);
       update(removed ? "Undid last event." : "No events to undo.");
     });
     document.getElementById("playPause").addEventListener("click", () => {
@@ -2663,7 +2684,6 @@
           : els.video.pause(),
         KeyZ: () => {
           state.events.pop();
-          state.points = Math.max(0, state.points - 10);
           update("Undid last event.");
         },
         ArrowLeft: () => {
