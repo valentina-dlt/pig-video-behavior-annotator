@@ -58,6 +58,45 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urlsplit(self.path)
+        if parsed.path == "/api/files":
+            try:
+                pig = parse_qs(parsed.query).get("pig", [""])[0]
+                session_path, csv_path = paths_for(pig)
+            except ValueError as exc:
+                return self.respond(400, {"error": str(exc)})
+            from html import escape
+            entries = []
+            for path in (session_path, csv_path):
+                if path.exists():
+                    entries.append('<li><a href="/api/file?pig=' + pig + '&name=' +
+                                   path.name + '">' + escape(path.name) + '</a></li>')
+            body = ('<!doctype html><meta charset="utf-8"><title>Pig ' + escape(pig) +
+                    ' files</title><h1>Pig ' + escape(pig) +
+                    ' — saved session files</h1><ul>' + ''.join(entries) +
+                    '</ul><p>Click to download. Local files are stored in session_data/pig_' +
+                    escape(pig) + '/</p>').encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            return self.wfile.write(body)
+        if parsed.path == "/api/file":
+            try:
+                args = parse_qs(parsed.query)
+                session_path, csv_path = paths_for(args.get("pig", [""])[0])
+                name = args.get("name", [""])[0]
+                path = next((p for p in (session_path, csv_path) if p.name == name), None)
+                if path is None or not path.is_file():
+                    return self.respond(404, {"error": "File not found"})
+                body = path.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Disposition", 'attachment; filename="' + path.name + '"')
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                return self.wfile.write(body)
+            except ValueError as exc:
+                return self.respond(400, {"error": str(exc)})
         if parsed.path == "/api/pigs":
             return self.respond(200, {"pigs": list_pigs(), "legacy": (DATA_DIR / "session.json").exists()})
         if parsed.path != "/api/session":
