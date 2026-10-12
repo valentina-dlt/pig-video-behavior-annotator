@@ -781,6 +781,8 @@
         <div class="subtle">Timestamped clicks, clean CSV export, and progress tracking for long MP4 review sessions.</div>
       </div>
       <div class="header-actions">
+        <button id="updateFromGithub" type="button" title="Safely save this pig and pull the newest GitHub code">Update from GitHub</button>
+        <span id="githubUpdateStatus" class="subtle" role="status" aria-live="polite"></span>
         <label>Active pig <select id="activePig" aria-label="Active pig"><option value="17">Pig 17</option></select></label>
         <button id="addPig" type="button">+ New pig</button>
         <label>End of review week <input id="pigWeekEnd" type="datetime-local" value="2023-03-09T05:59:58"></label>
@@ -2266,6 +2268,55 @@
     document.getElementById("openPigFolder").addEventListener("click", () => {
       window.open("/api/files?pig=" + encodeURIComponent(activePig), "_blank", "noopener");
     });
+
+    async function updateFromGithub() {
+      const button = document.getElementById("updateFromGithub");
+      const status = document.getElementById("githubUpdateStatus");
+      button.disabled = true;
+      status.textContent = "Saving current pig...";
+      try {
+        // Never update while a disk save is in flight.
+        if (diskSaving) throw new Error("A session save is in progress. Try again after it completes.");
+        clearTimeout(diskSaveTimer);
+        saveDraft(true);
+        clearTimeout(diskSaveTimer);
+        const saved = await flushDiskSave();
+        if (!saved) throw new Error("Session was not saved. Code update cancelled.");
+        status.textContent = "Checking GitHub...";
+        const response = await fetch("/api/update", {method:"POST", cache:"no-store"});
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error || "Update was rejected");
+        let failures = 0;
+        for (let attempt = 0; attempt < 75; attempt++) {
+          await new Promise(resolve => setTimeout(resolve, 900));
+          try {
+            const check = await fetch("/api/update-status?nocache=" + Date.now(), {cache:"no-store"});
+            const state = await check.json();
+            if (check.ok) {
+              failures = 0;
+              status.textContent = state.message || state.state;
+              if (state.state === "error") throw new Error(state.message);
+              if (state.state === "current") return;
+              if (state.state === "updated") {
+                window.location.reload();
+                return;
+              }
+            }
+          } catch (error) {
+            if (error.message && error.message !== "Failed to fetch") throw error;
+            failures++;
+            status.textContent = "Restarting local server...";
+          }
+        }
+        throw new Error("Update status timed out. Check the application status before retrying.");
+      } catch (error) {
+        status.textContent = "Update failed: " + error.message;
+        alert("GitHub update failed: " + error.message + "\nYour existing session was not discarded.");
+      } finally {
+        button.disabled = false;
+      }
+    }
+    document.getElementById("updateFromGithub").addEventListener("click", updateFromGithub);
 
     function saveDraft(force = false) {
       const now = Date.now();
