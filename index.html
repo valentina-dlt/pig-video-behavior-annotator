@@ -2237,16 +2237,17 @@
       if (id === null) return;
       const pig = id.trim().replace(/^pig[ _-]*/i,"");
       if (!/^[A-Za-z0-9_-]{1,40}$/.test(pig)) return alert("Use a simple pig number.");
-      try { await switchPig(pig); }
-      catch (err) { alert(err.message); }
+      try {
+        await switchPig(pig);
+        alert("Pig " + pig + " created. Set this pig's review-week END date/time and choose its video folder before scoring.");
+      } catch (err) { alert(err.message); }
     });
     els.pigWeekEnd.addEventListener("change", () => {
       try { updatePigPaths(); buildTracker(); saveDraft(true); }
       catch (err) { alert(err.message); }
     });
     document.getElementById("openPigFolder").addEventListener("click", () => {
-      alert("Pig " + activePig + " files are in session_data/pig_" + activePig +
-        "/ beside the application: session.json and pig_" + activePig + "_seizure_details.csv");
+      window.open("/api/files?pig=" + encodeURIComponent(activePig), "_blank", "noopener");
     });
 
     function saveDraft(force = false) {
