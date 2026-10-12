@@ -1407,7 +1407,8 @@
         detection_notes: event.description,
         output_clip_file: event.clipFilename,
         ffmpeg_command: event.ffmpegCommand,
-        ...meta
+        ...meta,
+        ...(event.sourceMetadata || {})
       }));
       return [
         headers.join(","),
@@ -1880,6 +1881,7 @@
         description: els.description.value.trim(),
         clipFilename: outputFilename(),
         ffmpegCommand: currentClipCommand(),
+        sourceMetadata: metadata(),
         loggedAt: new Date().toISOString()
       };
       state.events.push(event);
