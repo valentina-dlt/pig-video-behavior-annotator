@@ -6,6 +6,9 @@ import json
 import os
 import shutil
 import tempfile
+import subprocess
+import sys
+import time
 import re
 from urllib.parse import urlsplit, parse_qs
 from datetime import datetime, timezone
@@ -58,6 +61,14 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urlsplit(self.path)
+        if parsed.path == "/api/update-status":
+            status = DATA_DIR / "update-status.json"
+            if not status.exists():
+                return self.respond(200, {"state":"idle","message":"No update requested"})
+            try:
+                return self.respond(200, json.loads(status.read_text(encoding="utf-8")))
+            except (ValueError, OSError):
+                return self.respond(500, {"error":"Cannot read update status"})
         if parsed.path == "/api/files":
             try:
                 pig = parse_qs(parsed.query).get("pig", [""])[0]
@@ -120,6 +131,24 @@ class Handler(SimpleHTTPRequestHandler):
             return self.respond(500, {"error": "Cannot read session.json: " + str(exc)})
 
     def do_POST(self):
+        if self.path == "/api/update":
+            origin = self.headers.get("Origin", "")
+            if urlsplit(origin).netloc not in ("127.0.0.1:8765", "localhost:8765"):
+                return self.respond(403, {"error": "Update must originate from the local app"})
+            try:
+                STATUS = DATA_DIR / "update-status.json"
+                if STATUS.exists():
+                    existing = json.loads(STATUS.read_text(encoding="utf-8"))
+                    if existing.get("state") in ("running", "restarting") and time.time() - existing.get("updated", 0) < 180:
+                        return self.respond(409, {"error": "Update already running"})
+                DATA_DIR.mkdir(parents=True, exist_ok=True)
+                STATUS.write_text(json.dumps({"state":"running","message":"Starting update","updated":time.time()}))
+                subprocess.Popen([sys.executable, str(PROJECT_DIR / "update_from_github.py"), str(os.getpid())],
+                                 cwd=str(PROJECT_DIR), start_new_session=True,
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return self.respond(202, {"started":True})
+            except (OSError, ValueError) as exc:
+                return self.respond(500, {"error":str(exc)})
         if self.path != "/api/session":
             return self.respond(404, {"error": "Unknown endpoint"})
         try:
