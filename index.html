@@ -516,12 +516,12 @@
     }
 
     .table-wrap table { width: 100%; table-layout: fixed; }
-    .table-wrap th, .table-wrap td { white-space: normal; overflow-wrap: anywhere; padding: 6px 4px; }
-    .table-wrap td.note { min-width: 0; }
-    .table-wrap th:nth-child(1) { width: 24px; }
-    .table-wrap th:nth-child(2) { width: 52px; }
-    .table-wrap th:nth-child(3) { width: 56px; }
-    .table-wrap th:nth-child(5) { width: 54px; }
+    .table-wrap th, .table-wrap td { white-space: nowrap; overflow-wrap: normal; padding: 6px 4px; }
+    .table-wrap td.note { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+    .table-wrap th:nth-child(1) { width: 40px; }
+    .table-wrap th:nth-child(2) { width: 48px; }
+    .table-wrap th:nth-child(3) { width: 64px; }
+    .table-wrap th:nth-child(5) { width: 48px; }
     .table-wrap button { max-width: 100%; padding: 4px; font-size: 11px; }
 
     .table-wrap {
