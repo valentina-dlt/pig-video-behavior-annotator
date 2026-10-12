@@ -70,3 +70,9 @@ The toolbar provides **Active pig**, **+ New pig**, **End of review week**, and 
 Files are written to `session_data/pig_<NUMBER>/session.json` and `session_data/pig_<NUMBER>/pig_<NUMBER>_seizure_details.csv`, with previous-version `.bak` files. **View pig files** offers direct download links. Switching pigs first attempts to save the current pig and refuses the switch if disk saving fails. Old files in `session_data/session.json` and `session_data/seizure_details.csv` are not modified; legacy JSON is a fallback for Pig 17 if no pig-specific copy exists. Import other historical sessions while the correct pig is selected, keeping originals as backups. For new pigs, verify the review-week endpoint before scoring.
 
 This feature is not a cloud session sync: copying the separate pig folders between machines or importing each pig's JSON is still required. Stop/restart an existing Python server after pulling updates to `server.py`. Do not open the app simultaneously in multiple tabs for independent edits to the same pig.
+
+## One-click GitHub updates
+
+The **Update from GitHub** toolbar button saves the active pig first, checks the authenticated Git clone for new commits, fast-forward updates tracked code, restarts the local Python server when code changed, and reloads the page. Updates never modify the ignored `session_data/` pig folders. Failures show a visible message. The update requires working Git credentials in macOS Keychain, a Git clone rather than a ZIP, and clean tracked files. Only localhost is allowed to trigger the update.
+
+**One-time bootstrap:** Because old copies of `server.py` lack `/api/update`, run `git pull --ff-only` and restart the local server once after installing this feature. Thereafter the GUI button handles normal updates.
