@@ -45,4 +45,4 @@ Batch clips go to `exported_clips/`.
 
 ## Autosave
 
-Drafts autosave in this browser and restore on reopen. Export CSV for the durable record. After restore, re-select the video file.
+The local Python server now automatically saves **session_data/session.json** and **session_data/seizure_details.csv** after changes. Each file has a **.bak** previous-version backup. Chrome also retains a fallback draft. The status bar confirms durable saves or reports errors. On a new Mac, choose the mounted video folder again; session data is local and is intentionally not committed to GitHub. Copy your session_data directory from the old Mac to retain your actual session. The launcher locates the project directory automatically.
