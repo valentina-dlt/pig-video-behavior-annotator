@@ -1703,28 +1703,34 @@
       els.commonFolder.value = VIDEO_ROOT;
       updatePigPaths();
       const queued = [];
-      for await (const [folderName, folderHandle] of series.entries()) {
-        if (folderHandle.kind !== "directory" || !datedFolderOverlapsWeek(folderName)) continue;
-        for await (const [filename, fileHandle] of folderHandle.entries()) {
-          if (fileHandle.kind !== "file" || !/\.mp4$/i.test(filename)) continue;
-          const timestamp = parseVideoDate(filename);
-          const startDate = parseVideoDate(TRACKER_START_FILE);
-          const windowStart = new Date(startDate.getTime() - 7 * 24 * 60 * 60 * 1000);
-          if (!timestamp || timestamp < windowStart || timestamp > startDate) continue;
-          const path = `${VIDEO_ROOT}${folderName}/${filename}`;
-          queued.push({ id: path, name: filename, path, handle: fileHandle, timestamp });
+      const cutoff = parseVideoDate(TRACKER_START_FILE);
+      if (!cutoff) throw Error("Set the pig's review week end first.");
+      const earliest = cutoff.getTime() - 7 * 86400000;
+      async function scan(folder, prefix, depth) {
+        if (depth > 7) return;
+        for await (const [name, handle] of folder.entries()) {
+          if (handle.kind === "directory") {
+            await scan(handle, prefix + name + "/", depth + 1);
+          } else if (/\.mp4$/i.test(name)) {
+            const timestamp = parseVideoDate(name);
+            if (!timestamp || timestamp.getTime() < earliest || timestamp > cutoff) continue;
+            const path = VIDEO_ROOT + prefix + name;
+            queued.push({id:path,name,path,handle,timestamp});
+          }
         }
       }
+      await scan(series, "", 0);
       videoQueue = deduplicateAndSort(queued);
       const repeatsRemoved = queued.length - videoQueue.length;
-      if (!videoQueue.length) throw new Error("No matching MP4 files were found within this pig’s seven-day review window.");
+      if (!videoQueue.length) throw Error("No MP4 timestamps matched this pig's selected seven-day window.");
       currentQueueIndex = 0;
       renderQueue();
       buildTracker();
       await loadQueuedVideo(0);
       els.loadPresetWeek.textContent = "Folder connected";
       document.getElementById("setupPanel").open = false;
-      update(`${videoQueue.length} videos queued newest-first.${repeatsRemoved ? ` ${repeatsRemoved} repeat(s) removed.` : ""} Only the current video is open.`);
+      update(videoQueue.length + " videos queued for Pig " + activePig +
+        (repeatsRemoved ? " (" + repeatsRemoved + " duplicate timestamps removed)" : ""));
     }
 
     async function chooseOrReconnectFolder() {
@@ -2147,7 +2153,7 @@
         const result = await response.json();
         if (!result.exists) return;
         const browser = getDraft();
-        const disk = result.session;
+        const disk = result.session?.draft ? normalizeSession(result.session) : result.session;
         if (!browser || Date.parse(disk.savedAt || 0) >= Date.parse(browser.savedAt || 0)) {
           localStorage.setItem(pigDraftKey(), JSON.stringify(disk));
           loadDraft(true);
@@ -2586,10 +2592,17 @@
     updatePigPaths();
     if (getDraft()) loadDraft(true);
     listPigs().catch(err => setAutosaveStatus(err.message));
-    restoreRememberedFolder();
-    restoreDiskSession();
-    window.addEventListener("beforeunload", () => saveDraft(true));
-    update();
+    switchingPig = true;
+    (async () => {
+      await restoreDiskSession();
+      switchingPig = false;
+      await restoreRememberedFolder();
+      update();
+    })().catch(error => {
+      switchingPig = false;
+      setAutosaveStatus("Restore error: " + error.message);
+    });
+    window.addEventListener("beforeunload", () => { if (!switchingPig) saveDraft(true); });
   </script>
 </body>
 </html>
