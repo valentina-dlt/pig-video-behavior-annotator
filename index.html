@@ -1954,6 +1954,63 @@
       lastAutosaveText = text;
     }
 
+    let diskSaveTimer = null;
+    let diskSaveRevision = 0;
+    let diskSavedRevision = 0;
+    let diskSaving = false;
+    function scheduleDiskSave() {
+      diskSaveRevision++;
+      clearTimeout(diskSaveTimer);
+      setAutosaveStatus("Saving to session files…");
+      diskSaveTimer = setTimeout(flushDiskSave, 500);
+    }
+    async function flushDiskSave() {
+      if (diskSaving) return;
+      diskSaving = true;
+      const revision = diskSaveRevision;
+      const session = getDraft();
+      try {
+        const response = await fetch("/api/session", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({session, csv: makeCsv()}),
+          cache: "no-store"
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Save rejected");
+        diskSavedRevision = revision;
+        setAutosaveStatus("Saved to session.json + seizure_details.csv at " +
+          new Date(result.savedAt).toLocaleTimeString());
+      } catch (error) {
+        setAutosaveStatus("DISK SAVE FAILED — browser backup retained: " + error.message);
+      } finally {
+        diskSaving = false;
+        if (diskSaveRevision !== revision) {
+          clearTimeout(diskSaveTimer);
+          diskSaveTimer = setTimeout(flushDiskSave, 200);
+        }
+      }
+    }
+    async function restoreDiskSession() {
+      try {
+        const response = await fetch("/api/session", {cache: "no-store"});
+        if (!response.ok) throw Error("Session load failed");
+        const result = await response.json();
+        if (!result.exists) return;
+        const browser = getDraft();
+        const disk = result.session;
+        if (!browser || Date.parse(disk.savedAt || 0) >= Date.parse(browser.savedAt || 0)) {
+          localStorage.setItem("pigVideoAnnotatorDraft", JSON.stringify(disk));
+          loadDraft(true);
+          setAutosaveStatus("Restored session.json from disk");
+        } else {
+          scheduleDiskSave();
+        }
+      } catch (error) {
+        setAutosaveStatus("Disk unavailable; browser backup retained: " + error.message);
+      }
+    }
+
     function saveDraft(force = false) {
       const now = Date.now();
       if (!force && now - lastAutosaveAt < 2500) return;
@@ -1967,7 +2024,7 @@
       };
       localStorage.setItem("pigVideoAnnotatorDraft", JSON.stringify(draft));
       lastAutosaveAt = now;
-      setAutosaveStatus(`Autosaved ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`);
+      scheduleDiskSave();
     }
 
     function getDraft() {
@@ -2120,7 +2177,8 @@
     els.detectionTags.addEventListener("change", updateTagSummary);
     document.getElementById("saveSession").addEventListener("click", () => {
       saveDraft(true);
-      update("Saved now in this browser.");
+      flushDiskSave();
+      update("Saving session files.");
     });
     document.getElementById("loadSession").addEventListener("click", loadDraft);
     document.getElementById("clearAll").addEventListener("click", clearAll);
@@ -2286,6 +2344,7 @@
       loadDraft(true);
     }
     restoreRememberedFolder();
+    restoreDiskSession();
     window.addEventListener("beforeunload", () => saveDraft(true));
     update();
   </script>
