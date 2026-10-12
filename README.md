@@ -62,3 +62,11 @@ chmod +x "$HOME/Documents/Pig-Video-Annotator/Open Pig Annotator.command"
 ```
 
 Double-click the `.command` launcher for subsequent uses. A Git-clone installation checks for updates with `git pull --ff-only` before opening; a downloaded ZIP has no Git metadata and cannot update this way. Do not delete the old `session_data` directory or Chrome draft until your session has been migrated. Restart an already-running Python server to apply server-code updates. GitHub hosting itself cannot access the local SMB-mounted video files or write local session files.
+
+## Multi-pig workspaces
+
+The toolbar provides **Active pig**, **+ New pig**, **End of review week**, and **View pig files**. Each pig has a separate browser draft, remembered Chrome video-directory permission, finished-video tracker, and disk workspace. Choose the end of that pig's review week (local date/time): the app uses the preceding 7 days to filter video timestamps. Choose or reconnect the pig's video folder once, and Chrome remembers its directory handle for that pig. Video discovery traverses nested subfolders to depth 7.
+
+Files are written to `session_data/pig_<NUMBER>/session.json` and `session_data/pig_<NUMBER>/pig_<NUMBER>_seizure_details.csv`, with previous-version `.bak` files. **View pig files** offers direct download links. Switching pigs first attempts to save the current pig and refuses the switch if disk saving fails. Old files in `session_data/session.json` and `session_data/seizure_details.csv` are not modified; legacy JSON is a fallback for Pig 17 if no pig-specific copy exists. Import other historical sessions while the correct pig is selected, keeping originals as backups. For new pigs, verify the review-week endpoint before scoring.
+
+This feature is not a cloud session sync: copying the separate pig folders between machines or importing each pig's JSON is still required. Stop/restart an existing Python server after pulling updates to `server.py`. Do not open the app simultaneously in multiple tabs for independent edits to the same pig.
