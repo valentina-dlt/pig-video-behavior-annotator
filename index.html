@@ -2194,7 +2194,7 @@
       const response = await fetch("/api/pigs", {cache:"no-store"});
       if (!response.ok) throw Error("Could not load pig list");
       const data = await response.json();
-      const pigs = Array.from(new Set(["17",...(data.pigs || [])]));
+      const pigs = Array.from(new Set(["17","28",...(data.pigs || [])]));
       if (!pigs.includes(activePig)) pigs.push(activePig);
       els.activePig.innerHTML = "";
       for (const pig of pigs.sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}))) {
@@ -2218,6 +2218,8 @@
       switchingPig = true;
       try {
         activePig = pig;
+        VIDEO_ROOT = "/Volumes/Pens 1-12- Litter 2 and 3- Jan 23 onwards/";
+        els.pigWeekEnd.value = pig === "28" ? "2023-02-18T23:59" : "2023-03-09T05:59";
         clearPigView();
         const cached = getDraft();
         if (cached) loadDraft(true);
@@ -2264,7 +2266,7 @@
         pending: pendingFields(),
         savedAt: new Date().toISOString()
       };
-      localStorage.setItem("pigVideoAnnotatorDraft", JSON.stringify(draft));
+      localStorage.setItem(pigDraftKey(), JSON.stringify(draft));
       lastAutosaveAt = now;
       scheduleDiskSave();
     }
