@@ -1286,8 +1286,22 @@
     async function savedFolderHandle() {
       const database = await folderDatabase();
       return new Promise((resolve, reject) => {
-        const request = database.transaction(FOLDER_STORE_NAME).objectStore(FOLDER_STORE_NAME).get(FOLDER_HANDLE_KEY);
-        request.onsuccess = () => resolve(request.result || null);
+        const store = database.transaction(FOLDER_STORE_NAME).objectStore(FOLDER_STORE_NAME);
+        const request = store.get(FOLDER_HANDLE_KEY);
+        request.onsuccess = () => {
+          if (request.result) return resolve(request.result);
+          if (activePig !== "28") return resolve(null);
+          // Pig 28's recordings use the same root as Pig 17. Reuse the browser's
+          // previously granted directory handle without sharing session state.
+          const prior = store.get("video-folder-pig-17");
+          prior.onsuccess = () => {
+            if (prior.result) return resolve(prior.result);
+            const original = store.get("videos-up-to-10-march");
+            original.onsuccess = () => resolve(original.result || null);
+            original.onerror = () => reject(original.error);
+          };
+          prior.onerror = () => reject(prior.error);
+        };
         request.onerror = () => reject(request.error);
       });
     }
