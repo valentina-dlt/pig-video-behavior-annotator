@@ -7,7 +7,7 @@ Local browser tool for **Mode 1: Seizure Detection**. Classification/severity sc
 1. Double-click `Open Pig Annotator.command`.
 2. Select **Videos up to 10th March** once. On reconnect, choose **Allow on every visit**.
 3. Only March 2-9 filenames are queued; one video opens at a time.
-4. Set clip start/end, choose `Yes` or `Possible`, add pig/zone and notes.
+4. Log `Yes`, `Possible`, a timestamped note, or restless sleep; add pig/zone and notes as needed.
 5. Export CSV.
 
 Videos are newest-first. Repeated timestamps are collapsed. Finishing a video removes it from the active list and loads the next unfinished file. Use **Show finished** to review completed files.
@@ -17,7 +17,7 @@ Playback speed ranges from `0.25x` to `16x` and carries across videos.
 Playback zoom and drag position also carry across videos.
 Audio controls are below the video. **Audio mode** returns playback to `4x` and unmutes it.
 
-Use `x,y,width,height` for crop rectangles. The network path is already preset.
+Cropping and clipping are done manually from the seizure log. New annotations use the current video timestamp; historical clip fields remain compatible with saved sessions.
 
 ## Viewing Tracker
 
@@ -25,22 +25,11 @@ The fixed window is `2023-03-02 05:59:58` through `2023-03-09 05:59:58`. The tra
 
 Coverage turns green only if queued files reach the required start timestamp and have no >45 minute gaps.
 
-## Clips
-
-Browsers cannot directly write cropped MP4s. Use:
-
-- **Copy clip command** for one clip.
-- `Export Clips From CSV.command` for batch export from a CSV.
-
-Batch clips go to `exported_clips/`.
-
 ## Shortcuts
 
-- `[` start, `]` end
 - `Y` yes, `?` possible
 - `T` timestamped note; `R` restless sleep (Asleep + restless sleep tag)
 - Notes and restless sleep leave the seizure cell blank, use the current video timestamp, and retain per-event video metadata. Existing No annotations remain readable; `N` no longer logs an event.
-- `C` copy clip command
 - `Space` play/pause
 - `Left` / `Right` scrub 5s
 - `Z` undo, `B` hide/show buttons, `P` print key
@@ -78,3 +67,7 @@ This feature is not a cloud session sync: copying the separate pig folders betwe
 The **Update from GitHub** toolbar button saves the active pig first, checks the authenticated Git clone for new commits, fast-forward updates tracked code, restarts the local Python server when code changed, and reloads the page. Updates never modify the ignored `session_data/` pig folders. Failures show a visible message. The update requires working Git credentials in macOS Keychain, a Git clone rather than a ZIP, and clean tracked files. Only localhost is allowed to trigger the update.
 
 **One-time bootstrap:** Because old copies of `server.py` lack `/api/update`, run `git pull --ff-only` and restart the local server once after installing this feature. Thereafter the GUI button handles normal updates.
+
+## Laptop viewing layout
+
+Session controls start minimized. Use **Show session controls** in the compact top bar to access updates, pig selection, saving and imports; **Hide session controls** returns the space to the video. This preference is remembered on this browser. Autosave status stays visible and saving continues while controls are hidden. On laptop-width screens, the video fits the available screen height and the annotation sidebar scrolls independently.

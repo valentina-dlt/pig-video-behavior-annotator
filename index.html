@@ -714,6 +714,38 @@
       font-size: 12px;
     }
 
+
+    /* Keep the review workspace within a laptop's available viewport. */
+    [hidden] { display: none !important; }
+    header { display: block; padding: 6px 10px; }
+    .header-main { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .header-main h1 { font-size: 15px; margin-right: auto; }
+    .header-main button, .header-actions button { min-height: 30px; padding: 5px 8px; font-size: 12px; }
+    .header-main .autosave-pill { font-size: 11px; padding: 5px 8px; white-space: normal; }
+    .header-actions { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+    .header-actions label { font-size: 10px; gap: 3px; }
+    .header-actions input, .header-actions select { padding: 5px 7px; }
+    .layout { gap: 10px; padding: 10px; align-items: start; }
+    .layout > * { min-width: 0; }
+    .setup-panel { width: calc(100% - 20px); margin-top: 6px; }
+    .setup-panel > summary { padding: 7px 10px; font-size: 12px; }
+    .video-panel { min-height: 0; }
+    .playback-bar { padding: 6px 8px; }
+    .playback-bar .row { gap: 5px; }
+    .playback-bar button { min-height: 30px; padding: 5px 7px; font-size: 12px; }
+    #currentVideoLabel { font-size: 12px; overflow-wrap: anywhere; min-width: 0; }
+    .side { gap: 10px; }
+    @media (min-width: 981px) {
+      .layout { grid-template-columns: minmax(0, 1fr) 300px; }
+      .video-stage { min-height: 220px; height: max(220px, calc(100dvh - var(--review-chrome-height, 250px))); }
+      video { height: 100%; max-height: 100%; object-fit: contain; }
+      .side { max-height: max(320px, calc(100dvh - var(--review-top-height, 100px))); overflow-y: auto; scrollbar-gutter: stable; }
+    }
+    @media (max-width: 980px) {
+      .video-stage { min-height: 220px; }
+      video { max-height: 65dvh; }
+    }
+
     @media print {
       header,
       .video-panel,
@@ -776,18 +808,18 @@
 <body>
   <div class="app">
     <header>
-      <div>
-        <h1>Pig Video Behavior Annotator</h1>
-        <div class="subtle">Timestamped clicks, clean CSV export, and progress tracking for long MP4 review sessions.</div>
+      <div class="header-main">
+        <h1>PiG Annotator</h1>
+        <span class="autosave-pill" id="autosaveStatus" role="status" aria-live="polite">Autosave on</span>
+        <button id="toggleToolbar" type="button" aria-expanded="false" aria-controls="sessionToolbar">Show session controls</button>
       </div>
-      <div class="header-actions">
+      <div class="header-actions" id="sessionToolbar" hidden>
         <button id="updateFromGithub" type="button" title="Safely save this pig and pull the newest GitHub code">Update from GitHub</button>
         <span id="githubUpdateStatus" class="subtle" role="status" aria-live="polite"></span>
         <label>Active pig <select id="activePig" aria-label="Active pig"><option value="17">Pig 17</option></select></label>
         <button id="addPig" type="button">+ New pig</button>
         <label>End of review week <input id="pigWeekEnd" type="datetime-local" value="2023-03-09T05:59:58"></label>
         <button id="openPigFolder" type="button">View pig files</button>
-        <span class="autosave-pill" id="autosaveStatus">Autosave on</span>
         <button id="exportCsv" class="primary" type="button">Export CSV</button>
         <button id="saveSession" type="button">Save Now</button>
         <button id="loadSession" type="button">Restore Draft</button>
@@ -922,31 +954,18 @@
                 </select>
               </label>
             </div>
-            <div class="clip-row">
-              <label>
-                Clip start
-                <input id="clipStart" placeholder="00:00">
-              </label>
-              <label>
-                Clip end
-                <input id="clipEnd" placeholder="00:00">
-              </label>
-              <button id="setClipStart" type="button">Set start</button>
-              <button id="setClipEnd" type="button">Set end</button>
-            </div>
-            <span class="subtle clip-duration" id="clipDurationReadout">Clip duration: 0s</span>
+            <input id="clipStart" type="hidden">
+            <input id="clipEnd" type="hidden">
+            <span id="clipDurationReadout" hidden></span>
             <details class="compact-section" style="margin-top: 8px; border: 1px solid var(--line); border-radius: 6px;">
-              <summary>Crop and detection tags</summary>
+              <summary>Detection tags and pig / zone</summary>
               <div class="side-section">
                 <div class="grid-2">
                   <label>
                     Pig / zone label
                     <input id="cropLabel" placeholder="Pig or pen zone">
                   </label>
-                  <label>
-                    Crop x,y,w,h
-                    <input id="cropRect" placeholder="420,180,640,480">
-                  </label>
+                  <input id="cropRect" type="hidden">
                 </div>
                 <details class="compact-section tag-menu" style="margin-top: 8px; border: 1px solid var(--line); border-radius: 6px;">
                   <summary id="tagSummary">Detection tags: none</summary>
@@ -973,17 +992,8 @@
               Detection notes
               <textarea id="description" rows="2" placeholder="Brief notes or follow-up"></textarea>
             </label>
-            <details class="compact-section" style="margin-top: 10px; border: 1px solid var(--line); border-radius: 6px;">
-              <summary>Clip export details</summary>
-              <div class="side-section">
-                <label>
-                  Output clip filename
-                  <input id="clipFilename" placeholder="auto-generated if blank">
-                </label>
-                <textarea id="ffmpegCommand" class="command-box" readonly placeholder="The crop/export command for the current detection will appear here."></textarea>
-                <button id="copyCommand" type="button">Copy clip command</button>
-              </div>
-            </details>
+            <input id="clipFilename" type="hidden">
+            <textarea id="ffmpegCommand" hidden></textarea>
           </div>
           <div class="side-section quick-actions">
             <div class="row" style="margin-bottom: 8px;">
@@ -1000,7 +1010,6 @@
             <div class="shortcut-key" id="shortcutKey"></div>
             <div class="severity-guide">
               <div><b>Yes:</b> seizure detected in this clip segment.</div>
-              <div><b>No:</b> reviewed segment with no seizure detected.</div>
               <div><b>Possible:</b> flag for follow-up when visibility, identity, or movement is uncertain.</div>
             </div>
           </div>
@@ -1020,7 +1029,6 @@
                 <tr>
                   <th>#</th>
                   <th>Time</th>
-                  <th>Mode</th>
                   <th>Detected</th>
                   <th>Note</th>
                   <th>Action</th>
@@ -1043,14 +1051,37 @@
     let FOLDER_HANDLE_KEY = "videos-up-to-10-march";
     const PLAYBACK_RATES = [0.25, 0.5, 1, 1.5, 2, 3, 4, 6, 8, 12, 16];
 
+    const toolbarToggle = document.getElementById("toggleToolbar");
+    const sessionToolbar = document.getElementById("sessionToolbar");
+    function setToolbarExpanded(expanded) {
+      sessionToolbar.hidden = !expanded;
+      toolbarToggle.setAttribute("aria-expanded", String(expanded));
+      toolbarToggle.textContent = expanded ? "Hide session controls" : "Show session controls";
+      try { localStorage.setItem("pigSessionToolbarExpanded", String(expanded)); } catch {}
+    }
+    let toolbarExpanded = false;
+    try { toolbarExpanded = localStorage.getItem("pigSessionToolbarExpanded") === "true"; } catch {}
+    setToolbarExpanded(toolbarExpanded);
+    toolbarToggle.addEventListener("click", () => setToolbarExpanded(sessionToolbar.hidden));
+
+    function sizeReviewWorkspace() {
+      const height = selector => document.querySelector(selector).getBoundingClientRect().height;
+      const top = height("header") + height(".setup-panel") + 26;
+      document.documentElement.style.setProperty("--review-top-height", `${top}px`);
+      const chrome = top + height(".playback-bar") + height(".video-scrubber") + 2;
+      document.documentElement.style.setProperty("--review-chrome-height", `${chrome}px`);
+    }
+    const reviewResizeObserver = new ResizeObserver(sizeReviewWorkspace);
+    ["header", ".setup-panel", ".playback-bar", ".video-scrubber"].forEach(selector =>
+      reviewResizeObserver.observe(document.querySelector(selector)));
+    window.addEventListener("resize", sizeReviewWorkspace);
+    sizeReviewWorkspace();
+
     const behaviors = [
       { key: "Y", label: "Log seizure: Yes", detected: "Yes" },
       { key: "?", label: "Log seizure: Possible", detected: "Possible" },
       { key: "T", label: "Note", action: "note" },
-      { key: "R", label: "Restless sleep", action: "restless" },
-      { key: "[", label: "Set clip start", action: "start" },
-      { key: "]", label: "Set clip end", action: "end" },
-      { key: "C", label: "Copy clip command", action: "copy" }
+      { key: "R", label: "Restless sleep", action: "restless" }
     ];
 
     const state = {
@@ -1844,7 +1875,6 @@
         row.innerHTML = `
           <td>${index}</td>
           <td>${formatTime(event.time)}</td>
-          <td>Seizure detection</td>
           <td>${event.seizureDetected || ""}</td>
           <td class="note">${event.description ? escapeHtml(event.description) : ""}</td>
           <td><button class="small danger" type="button" data-delete="${index - 1}">Delete</button></td>
@@ -1902,9 +1932,6 @@
       if (behavior.action === "note" || behavior.action === "restless") {
         return logEvent(behavior.action === "restless" ? "Restless sleep" : "Note");
       }
-      if (behavior.action === "start") return setClipPoint("start");
-      if (behavior.action === "end") return setClipPoint("end");
-      if (behavior.action === "copy") return copyCommand();
       if (behavior.detected) {
         els.seizureDetected.value = behavior.detected;
         return logEvent();
@@ -1914,8 +1941,8 @@
     function logEvent(kind = "Seizure detection") {
       const isSeizure = kind === "Seizure detection";
       const current = els.video.currentTime || 0;
-      const start = isSeizure ? parseTime(els.clipStart.value) : current;
-      const end = isSeizure ? parseTime(els.clipEnd.value) || current : current;
+      const start = current;
+      const end = current;
       const clipDuration = Math.max(0, end - start);
       const event = {
         kind,
@@ -1929,8 +1956,8 @@
         cropRect: els.cropRect.value.trim(),
         detectionTags: [...new Set([...(selectedTags() ? selectedTags().split("; ") : []), ...(kind === "Restless sleep" ? ["restless sleep"] : [])])].join("; "),
         description: els.description.value.trim(),
-        clipFilename: isSeizure ? outputFilename() : "",
-        ffmpegCommand: isSeizure ? currentClipCommand() : "",
+        clipFilename: "",
+        ffmpegCommand: "",
         sourceMetadata: metadata(),
         loggedAt: new Date().toISOString()
       };
@@ -2501,7 +2528,6 @@
       update(hidden ? "Behavior buttons hidden. Shortcuts still work." : "Behavior buttons visible.");
     });
     document.getElementById("printKey").addEventListener("click", () => window.print());
-    document.getElementById("copyCommand").addEventListener("click", copyCommand);
     els.detectionTags.addEventListener("change", updateTagSummary);
     document.getElementById("saveSession").addEventListener("click", () => {
       saveDraft(true);
@@ -2525,8 +2551,6 @@
     document.getElementById("back5").addEventListener("click", () => {
       els.video.currentTime = Math.max(0, els.video.currentTime - 5);
     });
-    document.getElementById("setClipStart").addEventListener("click", () => setClipPoint("start"));
-    document.getElementById("setClipEnd").addEventListener("click", () => setClipPoint("end"));
     document.getElementById("forward5").addEventListener("click", () => {
       els.video.currentTime = Math.min(els.video.duration || Infinity, els.video.currentTime + 5);
     });
@@ -2634,9 +2658,6 @@
         Slash: () => runBehaviorAction(behaviors[1]),
         KeyT: () => runBehaviorAction(behaviors[2]),
         KeyR: () => runBehaviorAction(behaviors[3]),
-        BracketLeft: () => setClipPoint("start"),
-        BracketRight: () => setClipPoint("end"),
-        KeyC: copyCommand,
         Space: () => els.video.paused
           ? els.video.play().catch(() => update("Chrome could not start this video."))
           : els.video.pause(),
