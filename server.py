@@ -6,14 +6,23 @@ import json
 import os
 import shutil
 import tempfile
+import re
+from urllib.parse import urlsplit, parse_qs
 from datetime import datetime, timezone
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 PROJECT_DIR = Path(__file__).resolve().parent
 DATA_DIR = PROJECT_DIR / "session_data"
-SESSION_PATH = DATA_DIR / "session.json"
-CSV_PATH = DATA_DIR / "seizure_details.csv"
+def paths_for(pig):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", pig):
+        raise ValueError("Invalid pig number")
+    directory = DATA_DIR / ("pig_" + pig)
+    return directory / "session.json", directory / ("pig_" + pig + "_seizure_details.csv")
+
+def list_pigs():
+    return sorted(p.name[4:] for p in DATA_DIR.glob("pig_*") if p.is_dir())
+
 MAX_BODY = 20 * 1024 * 1024
 
 
@@ -48,8 +57,15 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        if self.path.split("?")[0] != "/api/session":
+        parsed = urlsplit(self.path)
+        if parsed.path == "/api/pigs":
+            return self.respond(200, {"pigs": list_pigs(), "legacy": (DATA_DIR / "session.json").exists()})
+        if parsed.path != "/api/session":
             return super().do_GET()
+        try:
+            SESSION_PATH, CSV_PATH = paths_for(parse_qs(parsed.query).get("pig", ["17"])[0])
+        except ValueError as exc:
+            return self.respond(400, {"error": str(exc)})
         if not SESSION_PATH.exists():
             return self.respond(200, {"exists": False})
         try:
@@ -68,6 +84,9 @@ class Handler(SimpleHTTPRequestHandler):
             packet = json.loads(self.rfile.read(size))
             session = packet["session"]
             csv_text = packet["csv"]
+            SESSION_PATH, CSV_PATH = paths_for(str(packet.get("pig", "")))
+            if str(session.get("pig", packet["pig"])) != str(packet["pig"]):
+                raise ValueError("Session pig does not match destination")
             if not isinstance(session, dict) or not isinstance(csv_text, str):
                 raise ValueError("Expected session object and CSV string")
             if not isinstance(session.get("state", {}).get("events"), list):
