@@ -1520,15 +1520,11 @@
     }
 
     function analyzeTrackerCoverage() {
-      const startDate = parseVideoDate(els.trackerStartFile.value);
-      if (!startDate || !trackerRows.length) {
-        return {
-          ok: false,
-          text: "Coverage not checked."
-        };
+      const {start: requiredStart, endExclusive} = reviewBounds();
+      if (!trackerRows.length) {
+        return {ok: false, text: "Coverage not checked."};
       }
-      const days = Number(els.trackerDays.value || 7);
-      const requiredStart = new Date(startDate.getTime() - days * 24 * 60 * 60 * 1000);
+      const startDate = new Date(endExclusive.getTime() - 1000);
       const chronological = trackerRows.map(row => row.timestamp).sort((a, b) => a - b);
       const earliest = chronological[0];
       const latest = chronological[chronological.length - 1];
