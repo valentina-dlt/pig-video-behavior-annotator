@@ -781,6 +781,10 @@
         <div class="subtle">Timestamped clicks, clean CSV export, and progress tracking for long MP4 review sessions.</div>
       </div>
       <div class="header-actions">
+        <label>Active pig <select id="activePig" aria-label="Active pig"><option value="17">Pig 17</option></select></label>
+        <button id="addPig" type="button">+ New pig</button>
+        <label>End of review week <input id="pigWeekEnd" type="datetime-local" value="2023-03-09T05:59:58"></label>
+        <button id="openPigFolder" type="button">View pig files</button>
         <span class="autosave-pill" id="autosaveStatus">Autosave on</span>
         <button id="exportCsv" class="primary" type="button">Export CSV</button>
         <button id="saveSession" type="button">Save Now</button>
@@ -1030,11 +1034,11 @@
   </div>
 
   <script>
-    const VIDEO_ROOT = "/Volumes/Pens 1-12- Litter 2 and 3- Jan 23 onwards/";
-    const TRACKER_START_FILE = `${VIDEO_ROOT}230307-230309/2023-03-09 05-59-58_w.mp4`;
+    let VIDEO_ROOT = "/Volumes/Pens 1-12- Litter 2 and 3- Jan 23 onwards/";
+    let TRACKER_START_FILE = `${VIDEO_ROOT}230307-230309/2023-03-09 05-59-58_w.mp4`;
     const FOLDER_DB_NAME = "pig-video-annotator";
     const FOLDER_STORE_NAME = "folder-handles";
-    const FOLDER_HANDLE_KEY = "videos-up-to-10-march";
+    let FOLDER_HANDLE_KEY = "videos-up-to-10-march";
     const PLAYBACK_RATES = [0.25, 0.5, 1, 1.5, 2, 3, 4, 6, 8, 12, 16];
 
     const behaviors = [
@@ -1103,6 +1107,19 @@
       dropZone: document.getElementById("dropZone")
     };
 
+    let activePig = "17";
+    let switchingPig = false;
+    const pigDraftKey = () => "pigVideoAnnotatorDraft-" + activePig;
+    const pigFinishedKey = () => "pigVideoTrackerFinished-" + activePig;
+    function updatePigPaths() {
+      FOLDER_HANDLE_KEY = "video-folder-pig-" + activePig;
+      const end = new Date(els.pigWeekEnd.value);
+      if (Number.isNaN(end.getTime())) throw Error("Select a valid end of review week");
+      const stamp = [end.getFullYear(), String(end.getMonth()+1).padStart(2,"0"), String(end.getDate()).padStart(2,"0")].join("-") +
+        " " + [end.getHours(),end.getMinutes(),end.getSeconds()].map(n=>String(n).padStart(2,"0")).join("-");
+      TRACKER_START_FILE = VIDEO_ROOT + stamp + ".mp4";
+      els.trackerStartFile.value = TRACKER_START_FILE;
+    }
     let videoQueue = [];
     let currentQueueIndex = -1;
     let currentVideoUrl = "";
@@ -1110,7 +1127,7 @@
     let isVideoLoading = false;
     let loadedVideoId = "";
     let trackerRows = [];
-    let trackerFinished = JSON.parse(localStorage.getItem("pigVideoTrackerFinished") || localStorage.getItem("pigVideoTrackerWatched") || "{}");
+    let trackerFinished = {};
     let showFinished = false;
     let preferredPlaybackRate = Number(localStorage.getItem("pigVideoPlaybackRate")) || 1;
     let preferredVolume = Number(localStorage.getItem("pigVideoVolume") ?? 1);
@@ -1596,7 +1613,7 @@
     function setVideoFinished(id, finished) {
       if (finished) trackerFinished[id] = new Date().toISOString();
       else delete trackerFinished[id];
-      localStorage.setItem("pigVideoTrackerFinished", JSON.stringify(trackerFinished));
+      localStorage.setItem(pigFinishedKey(), JSON.stringify(trackerFinished));
       renderTracker();
       renderQueue();
       saveDraft(true);
@@ -2032,7 +2049,7 @@
           ".\n\nThis REPLACES the active working session. Export your current session first if needed. Continue?";
         if (!confirm(message)) return;
         clearTimeout(diskSaveTimer);
-        localStorage.setItem("pigVideoAnnotatorDraft", JSON.stringify(session));
+        localStorage.setItem(pigDraftKey(), JSON.stringify(session));
         loadDraft(true);
         saveDraft(true);
         await flushDiskSave();
@@ -2091,20 +2108,22 @@
       diskSaveTimer = setTimeout(flushDiskSave, 500);
     }
     async function flushDiskSave() {
-      if (diskSaving) return;
+      if (diskSaving) return false;
       diskSaving = true;
       const revision = diskSaveRevision;
       const session = getDraft();
+      let saved = false;
       try {
         const response = await fetch("/api/session", {
           method: "POST",
           headers: {"Content-Type": "application/json"},
-          body: JSON.stringify({session, csv: makeCsv()}),
+          body: JSON.stringify({pig: activePig, session: {...session, pig: activePig}, csv: makeCsv()}),
           cache: "no-store"
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || "Save rejected");
         diskSavedRevision = revision;
+        saved = true;
         setAutosaveStatus("Saved to session.json + seizure_details.csv at " +
           new Date(result.savedAt).toLocaleTimeString());
       } catch (error) {
@@ -2116,10 +2135,11 @@
           diskSaveTimer = setTimeout(flushDiskSave, 200);
         }
       }
+      return saved;
     }
     async function restoreDiskSession() {
       try {
-        const response = await fetch("/api/session", {cache: "no-store"});
+        const response = await fetch("/api/session?pig=" + encodeURIComponent(activePig), {cache: "no-store"});
         if (!response.ok) throw Error("Session load failed");
         const result = await response.json();
         if (!result.exists) return;
@@ -2137,10 +2157,96 @@
       }
     }
 
+    function clearPigView() {
+      state.events = [];
+      state.videoName = "";
+      state.videoSize = "";
+      state.duration = 0;
+      state.maxViewed = 0;
+      state.points = 0;
+      trackerRows = [];
+      trackerFinished = {};
+      videoQueue = [];
+      currentQueueIndex = -1;
+      loadedVideoId = "";
+      els.video.pause();
+      els.video.removeAttribute("src");
+      els.video.load();
+      for (const id of ["sourcePath","reviewer","animalId","pigId","ageAtEvent","eventDate",
+                         "sessionLabel","seizureDetected","sleepState","clipStart","clipEnd",
+                         "cropLabel","cropRect","description","clipFilename"]) els[id].value = "";
+      els.detectionTags.selectedIndex = -1;
+      updatePigPaths();
+      els.commonFolder.value = VIDEO_ROOT;
+      renderQueue();
+      renderTracker();
+    }
+    async function listPigs() {
+      const response = await fetch("/api/pigs", {cache:"no-store"});
+      if (!response.ok) throw Error("Could not load pig list");
+      const data = await response.json();
+      const pigs = Array.from(new Set(["17",...(data.pigs || [])]));
+      if (!pigs.includes(activePig)) pigs.push(activePig);
+      els.activePig.innerHTML = "";
+      for (const pig of pigs.sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}))) {
+        const option = document.createElement("option");
+        option.value = pig;
+        option.textContent = "Pig " + pig;
+        els.activePig.appendChild(option);
+      }
+      els.activePig.value = activePig;
+      return data;
+    }
+    async function switchPig(pig) {
+      if (pig === activePig) return;
+      if (!/^[A-Za-z0-9_-]{1,40}$/.test(pig)) throw Error("Invalid pig number");
+      clearTimeout(diskSaveTimer);
+      // Save even when the currently selected video has not finished.
+      saveDraft(true);
+      if (diskSaving) throw Error("Save in progress; try switching again in a moment");
+      const ok = await flushDiskSave();
+      if (!ok || diskSavedRevision !== diskSaveRevision) throw Error("Current pig is not saved; switch cancelled");
+      switchingPig = true;
+      try {
+        activePig = pig;
+        clearPigView();
+        const cached = getDraft();
+        if (cached) loadDraft(true);
+        await restoreDiskSession();
+        await listPigs();
+        try { await restoreRememberedFolder(); } catch (_) {}
+        update("Switched to Pig " + activePig + ". Session and video folder are isolated.");
+      } finally { switchingPig = false; }
+    }
+    els.activePig.addEventListener("change", async () => {
+      const target = els.activePig.value;
+      try { await switchPig(target); }
+      catch (err) { els.activePig.value = activePig; alert("Pig switch cancelled: " + err.message); }
+    });
+    document.getElementById("addPig").addEventListener("click", async () => {
+      const id = prompt("New pig number (e.g., 18):");
+      if (id === null) return;
+      const pig = id.trim().replace(/^pig[ _-]*/i,"");
+      if (!/^[A-Za-z0-9_-]{1,40}$/.test(pig)) return alert("Use a simple pig number.");
+      try { await switchPig(pig); }
+      catch (err) { alert(err.message); }
+    });
+    els.pigWeekEnd.addEventListener("change", () => {
+      try { updatePigPaths(); buildTracker(); saveDraft(true); }
+      catch (err) { alert(err.message); }
+    });
+    document.getElementById("openPigFolder").addEventListener("click", () => {
+      alert("Pig " + activePig + " files are in session_data/pig_" + activePig +
+        "/ beside the application: session.json and pig_" + activePig + "_seizure_details.csv");
+    });
+
     function saveDraft(force = false) {
       const now = Date.now();
-      if (!force && now - lastAutosaveAt < 2500) return;
+      if (switchingPig || (!force && now - lastAutosaveAt < 2500)) return;
       const draft = {
+        pig: activePig,
+        videoRoot: VIDEO_ROOT,
+        reviewWeekEnd: els.pigWeekEnd.value,
         state,
         trackerRows: trackerRows.map(row => ({ id: row.id, path: row.path, filename: row.filename, timestamp: row.timestamp?.toISOString() || "" })),
         trackerFinished,
@@ -2154,7 +2260,7 @@
     }
 
     function getDraft() {
-      return JSON.parse(localStorage.getItem("pigVideoAnnotatorDraft") || "null");
+      return JSON.parse(localStorage.getItem(pigDraftKey()) || "null");
     }
 
     function loadDraft(isAutoRestore = false) {
@@ -2164,6 +2270,9 @@
         return;
       }
       Object.assign(state, draft.state || {});
+      if (draft.videoRoot) VIDEO_ROOT = draft.videoRoot;
+      if (draft.reviewWeekEnd) els.pigWeekEnd.value = draft.reviewWeekEnd;
+      updatePigPaths();
       trackerRows = (draft.trackerRows || []).map(row => ({
         ...row,
         timestamp: row.timestamp ? new Date(row.timestamp) : null
@@ -2231,9 +2340,9 @@
       els.commonFolder.value = VIDEO_ROOT;
       els.trackerStartFile.value = TRACKER_START_FILE;
       els.trackerDays.value = "7";
-      localStorage.removeItem("pigVideoAnnotatorDraft");
+      localStorage.removeItem(pigDraftKey());
       localStorage.removeItem("pigVideoTrackerWatched");
-      localStorage.removeItem("pigVideoTrackerFinished");
+      localStorage.removeItem(pigFinishedKey());
       setAutosaveStatus("Autosave cleared");
       update("Cleared.");
       localStorage.removeItem("pigVideoAnnotatorDraft");
@@ -2470,9 +2579,9 @@
     applyAudioSettings();
     updatePlayPauseButton();
     updateTagSummary();
-    if (getDraft()) {
-      loadDraft(true);
-    }
+    updatePigPaths();
+    if (getDraft()) loadDraft(true);
+    listPigs().catch(err => setAutosaveStatus(err.message));
     restoreRememberedFolder();
     restoreDiskSession();
     window.addEventListener("beforeunload", () => saveDraft(true));
