@@ -786,8 +786,8 @@
         <button id="saveSession" type="button">Save Now</button>
         <button id="loadSession" type="button">Restore Draft</button>
         <button id="exportSessionJson" type="button">Export session.json</button>
-        <button id="importSessionJson" type="button">Import session.json</button>
-        <input id="sessionJsonFile" type="file" accept=".json,application/json" hidden>
+        <button id="importSessionJson" type="button">Import session / CSV</button>
+        <input id="sessionJsonFile" type="file" accept=".json,.csv,application/json,text/csv" multiple hidden>
         <button id="clearAll" class="danger" type="button">Clear</button>
       </div>
     </header>
@@ -1937,29 +1937,112 @@
       update("Portable session.json exported.");
     }
 
+    function csvRows(text) {
+      const rows = [];
+      let row = [], value = "", quoted = false;
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (ch === '"') {
+          if (quoted && text[i + 1] === '"') { value += '"'; i++; }
+          else quoted = !quoted;
+        } else if (ch === "," && !quoted) { row.push(value); value = ""; }
+        else if ((ch === "\n" || ch === "\r") && !quoted) {
+          if (ch === "\r" && text[i + 1] === "\n") i++;
+          row.push(value); value = "";
+          if (row.some(Boolean)) rows.push(row);
+          row = [];
+        } else value += ch;
+      }
+      row.push(value);
+      if (row.some(Boolean)) rows.push(row);
+      if (!rows.length) throw Error("CSV is empty");
+      const headers = rows.shift().map(v => v.trim().replace(/^\uFEFF/, ""));
+      if (!headers.includes("seizure_detected") || !headers.includes("video_time_seconds")) {
+        throw Error("CSV missing seizure_detected or video_time_seconds; this might be a tracker CSV, not a seizure-details CSV");
+      }
+      return rows.map(cells => Object.fromEntries(headers.map((h, i) => [h, cells[i] || ""])));
+    }
+
+    function importCsvEvents(text) {
+      return csvRows(text).map(row => ({
+        time: Number(row.video_time_seconds) || 0,
+        seizureDetected: row.seizure_detected || "",
+        sleepState: row.asleep_awake || "",
+        clipStart: Number(row.clip_start_seconds) || 0,
+        clipEnd: Number(row.clip_end_seconds) || 0,
+        clipDuration: Number(row.clip_duration_seconds) || 0,
+        cropLabel: row.pig_zone_label || "",
+        cropRect: row.crop_rect_xywh || "",
+        detectionTags: row.detection_tags || "",
+        description: row.detection_notes || "",
+        clipFilename: row.output_clip_file || "",
+        ffmpegCommand: row.ffmpeg_command || "",
+        loggedAt: row.logged_at_iso || new Date().toISOString()
+      }));
+    }
+
+    function normalizeSession(data) {
+      const source = data.session && typeof data.session === "object" ? data.session : data;
+      const legacy = source.draft && typeof source.draft === "object" ? source.draft : source;
+      const events = Array.isArray(legacy.state?.events) ? legacy.state.events :
+        Array.isArray(legacy.events) ? legacy.events :
+        Array.isArray(legacy.annotations) ? legacy.annotations : null;
+      if (!events) throw Error("JSON has no recognized annotations (expected state.events, events, or annotations). Keys: " +
+        Object.keys(source).slice(0, 15).join(", "));
+      const stateData = legacy.state && typeof legacy.state === "object" ? legacy.state : {};
+      return {
+        state: {...state, ...stateData, events,
+          points: Number(stateData.points ?? legacy.points ?? events.length * 10)},
+        trackerRows: Array.isArray(legacy.trackerRows) ? legacy.trackerRows : [],
+        trackerFinished: legacy.trackerFinished || legacy.trackerWatched || {},
+        fields: legacy.fields || legacy.metadata || {},
+        pending: legacy.pending || {},
+        savedAt: legacy.savedAt || new Date().toISOString()
+      };
+    }
+
     async function importSessionJson(event) {
-      const file = event.target.files?.[0];
+      const files = Array.from(event.target.files || []);
       event.target.value = "";
-      if (!file) return;
+      if (!files.length) return;
       try {
-        const imported = JSON.parse(await file.text());
-        if (!imported || typeof imported !== "object" ||
-            !imported.state || !Array.isArray(imported.state.events) ||
-            !Array.isArray(imported.trackerRows) ||
-            !imported.trackerFinished || typeof imported.trackerFinished !== "object") {
-          throw new Error("This is not a valid PiG Annotator session.json");
+        const jsonFiles = files.filter(f => /\.json$/i.test(f.name));
+        const csvFiles = files.filter(f => /\.csv$/i.test(f.name));
+        if (jsonFiles.length > 1 || csvFiles.length > 1) {
+          throw Error("Select only one session JSON and, optionally, one seizure CSV.");
         }
-        const ok = confirm("Replace the current session with " + file.name +
-          "? The existing disk session will be backed up. Export the current session first if you want a portable copy.");
-        if (!ok) return;
+        if (!jsonFiles.length && !csvFiles.length) throw Error("Select session.json or seizure_details.csv.");
+        let session;
+        if (jsonFiles.length) session = normalizeSession(JSON.parse(await jsonFiles[0].text()));
+        if (csvFiles.length) {
+          const csvEvents = importCsvEvents(await csvFiles[0].text());
+          if (!session) {
+            session = normalizeSession({events: csvEvents});
+          } else if (csvEvents.length !== session.state.events.length) {
+            throw Error("JSON has " + session.state.events.length + " events but CSV has " +
+              csvEvents.length + ". Nothing imported. Check the pair of files.");
+          }
+        }
+        if (!session || !Array.isArray(session.state.events)) throw Error("No valid session data found.");
+        const finished = Object.keys(session.trackerFinished || {}).length;
+        const message = "Ready to import " + session.state.events.length + " seizure events and " +
+          finished + " finished-video markers from " + files.map(f => f.name).join(" + ") +
+          ".\n\nThis REPLACES the active working session. Export your current session first if needed. Continue?";
+        if (!confirm(message)) return;
         clearTimeout(diskSaveTimer);
-        localStorage.setItem("pigVideoAnnotatorDraft", JSON.stringify(imported));
+        localStorage.setItem("pigVideoAnnotatorDraft", JSON.stringify(session));
         loadDraft(true);
         saveDraft(true);
         await flushDiskSave();
-        update("Imported session from " + file.name + ". Re-select your mounted video folder to resume.");
-      } catch (err) {
-        update("Session import failed: " + err.message);
+        const status = "Imported " + session.state.events.length + " events and " + finished +
+          " finished-video markers. Re-select the video folder to restore playback.";
+        update(status);
+        alert(status + "\n\nCheck the autosave badge for disk-save success.");
+      } catch (error) {
+        const message = "Import failed: " + error.message;
+        setAutosaveStatus(message);
+        update(message);
+        alert(message + "\n\nNo session was imported.");
       }
     }
 
