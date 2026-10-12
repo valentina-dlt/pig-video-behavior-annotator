@@ -1237,8 +1237,8 @@
       const [, sy, sm, sd, ey, em, ed] = matches.map(Number);
       const folderStart = new Date(2000 + sy, sm - 1, sd);
       const folderEnd = new Date(2000 + ey, em - 1, ed, 23, 59, 59);
-      const weekStart = parseVideoDate(TRACKER_START_FILE).getTime() - 7 * 24 * 60 * 60 * 1000;
       const weekEnd = parseVideoDate(TRACKER_START_FILE).getTime();
+      const weekStart = weekEnd - 7 * 24 * 60 * 60 * 1000;
       return folderEnd.getTime() >= weekStart && folderStart.getTime() <= weekEnd;
     }
 
@@ -1252,7 +1252,7 @@
         const pens = await selectedFolder.getDirectoryHandle(pensName);
         return pens.getDirectoryHandle(seriesName);
       }
-      throw new Error(`Selected ${selectedFolder.name}. Choose ${libraryName} or ${seriesName}.`);
+      return selectedFolder; // Other pigs may have completely different video directories.
     }
 
     function fullVideoPath(value) {
@@ -1699,6 +1699,9 @@
 
     async function queueSavedWeek(selectedFolder) {
       const series = await findSeriesFolder(selectedFolder);
+      VIDEO_ROOT = "/Volumes/" + series.name + "/";
+      els.commonFolder.value = VIDEO_ROOT;
+      updatePigPaths();
       const queued = [];
       for await (const [folderName, folderHandle] of series.entries()) {
         if (folderHandle.kind !== "directory" || !datedFolderOverlapsWeek(folderName)) continue;
@@ -1714,7 +1717,7 @@
       }
       videoQueue = deduplicateAndSort(queued);
       const repeatsRemoved = queued.length - videoQueue.length;
-      if (!videoQueue.length) throw new Error("No March 2-9 MP4 filenames were found in the saved folder.");
+      if (!videoQueue.length) throw new Error("No matching MP4 files were found within this pig’s seven-day review window.");
       currentQueueIndex = 0;
       renderQueue();
       buildTracker();
@@ -2146,7 +2149,7 @@
         const browser = getDraft();
         const disk = result.session;
         if (!browser || Date.parse(disk.savedAt || 0) >= Date.parse(browser.savedAt || 0)) {
-          localStorage.setItem("pigVideoAnnotatorDraft", JSON.stringify(disk));
+          localStorage.setItem(pigDraftKey(), JSON.stringify(disk));
           loadDraft(true);
           setAutosaveStatus("Restored session.json from disk");
         } else {
@@ -2278,13 +2281,14 @@
         timestamp: row.timestamp ? new Date(row.timestamp) : null
       }));
       trackerFinished = draft.trackerFinished || draft.trackerWatched || trackerFinished;
+      els.animalId.value = "Pig " + activePig;
       els.sourcePath.value = draft.fields?.source_path || "";
       els.commonFolder.value = draft.fields?.common_video_folder || VIDEO_ROOT;
       els.trackerStartFile.value = TRACKER_START_FILE;
       els.trackerDays.value = "7";
       els.reviewer.value = draft.fields?.reviewer || "";
-      els.animalId.value = draft.fields?.animal_id || "";
-      els.pigId.value = draft.fields?.pig_id || "";
+      els.animalId.value = "Pig " + activePig;
+      els.pigId.value = activePig;
       els.ageAtEvent.value = draft.fields?.age_at_event || "";
       els.eventDate.value = draft.fields?.event_date || "";
       els.sessionLabel.value = draft.fields?.session_label || "";
