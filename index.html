@@ -1231,15 +1231,26 @@
       return Array.from(unique.values()).sort((a, b) => (b.timestamp || parseVideoDate(b.path)) - (a.timestamp || parseVideoDate(a.path)));
     }
 
+    function reviewBounds() {
+      const endDay = new Date(els.pigWeekEnd.value);
+      if (Number.isNaN(endDay.getTime())) throw Error("Invalid review end date");
+      // Include the entire date entered, plus the seven preceding calendar dates.
+      const dayStart = new Date(endDay.getFullYear(), endDay.getMonth(), endDay.getDate());
+      const start = new Date(dayStart);
+      start.setDate(start.getDate() - 7);
+      const endExclusive = new Date(dayStart);
+      endExclusive.setDate(endExclusive.getDate() + 1);
+      return {start, endExclusive};
+    }
+
     function datedFolderOverlapsWeek(name) {
       const matches = String(name).match(/^(\d{2})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})/);
       if (!matches) return false;
       const [, sy, sm, sd, ey, em, ed] = matches.map(Number);
       const folderStart = new Date(2000 + sy, sm - 1, sd);
       const folderEnd = new Date(2000 + ey, em - 1, ed, 23, 59, 59);
-      const weekEnd = parseVideoDate(TRACKER_START_FILE).getTime();
-      const weekStart = weekEnd - 7 * 24 * 60 * 60 * 1000;
-      return folderEnd.getTime() >= weekStart && folderStart.getTime() <= weekEnd;
+      const {start, endExclusive} = reviewBounds();
+      return folderEnd >= start && folderStart < endExclusive;
     }
 
     async function findSeriesFolder(selectedFolder) {
@@ -1467,13 +1478,7 @@
     }
 
     function buildTracker() {
-      const startDate = parseVideoDate(els.trackerStartFile.value);
-      if (!startDate) {
-        update("Tracker start file must contain a timestamp like 2023-03-07 23-59-26.");
-        return;
-      }
-      const days = Number(els.trackerDays.value || 7);
-      const windowStart = new Date(startDate.getTime() - days * 24 * 60 * 60 * 1000);
+      const {start: windowStart, endExclusive} = reviewBounds();
       trackerRows = videoQueue
         .map(item => {
           const path = fullVideoPath(item.path || item.name || item.file?.name);
@@ -1491,7 +1496,7 @@
             queueId: item.id || path
           };
         })
-        .filter(row => row.timestamp && row.timestamp >= windowStart && row.timestamp <= startDate)
+        .filter(row => row.timestamp && row.timestamp >= windowStart && row.timestamp < endExclusive)
         .sort((a, b) => b.timestamp - a.timestamp);
       renderTracker();
       saveDraft(true);
@@ -1703,9 +1708,7 @@
       els.commonFolder.value = VIDEO_ROOT;
       updatePigPaths();
       const queued = [];
-      const cutoff = parseVideoDate(TRACKER_START_FILE);
-      if (!cutoff) throw Error("Set the pig's review week end first.");
-      const earliest = cutoff.getTime() - 7 * 86400000;
+      const {start: earliest, endExclusive} = reviewBounds();
       async function scan(folder, prefix, depth) {
         if (depth > 7) return;
         for await (const [name, handle] of folder.entries()) {
@@ -1713,7 +1716,7 @@
             await scan(handle, prefix + name + "/", depth + 1);
           } else if (/\.mp4$/i.test(name)) {
             const timestamp = parseVideoDate(name);
-            if (!timestamp || timestamp.getTime() < earliest || timestamp > cutoff) continue;
+            if (!timestamp || timestamp < earliest || timestamp >= endExclusive) continue;
             const path = VIDEO_ROOT + prefix + name;
             queued.push({id:path,name,path,handle,timestamp});
           }
