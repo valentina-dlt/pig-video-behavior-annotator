@@ -908,7 +908,7 @@
                 <select id="seizureDetected">
                   <option value="">Unreviewed / unsure</option>
                   <option>Yes</option>
-                  <option>No</option>
+                  <option value="No" hidden>No (historical annotation)</option>
                   <option>Possible</option>
                 </select>
               </label>
@@ -1045,8 +1045,9 @@
 
     const behaviors = [
       { key: "Y", label: "Log seizure: Yes", detected: "Yes" },
-      { key: "N", label: "Log seizure: No", detected: "No" },
       { key: "?", label: "Log seizure: Possible", detected: "Possible" },
+      { key: "T", label: "Note", action: "note" },
+      { key: "R", label: "Restless sleep", action: "restless" },
       { key: "[", label: "Set clip start", action: "start" },
       { key: "]", label: "Set clip end", action: "end" },
       { key: "C", label: "Copy clip command", action: "copy" }
@@ -1439,7 +1440,7 @@
         logged_at_iso: event.loggedAt,
         video_time_seconds: event.time.toFixed(3),
         video_time_hms: formatTime(event.time),
-        mode: "seizure_detection",
+        mode: event.kind === "Note" ? "note" : event.kind === "Restless sleep" ? "behavior" : "seizure_detection",
         seizure_detected: event.seizureDetected,
         clip_start_seconds: event.clipStart.toFixed(3),
         clip_end_seconds: event.clipEnd.toFixed(3),
@@ -1898,6 +1899,9 @@
     }
 
     function runBehaviorAction(behavior) {
+      if (behavior.action === "note" || behavior.action === "restless") {
+        return logEvent(behavior.action === "restless" ? "Restless sleep" : "Note");
+      }
       if (behavior.action === "start") return setClipPoint("start");
       if (behavior.action === "end") return setClipPoint("end");
       if (behavior.action === "copy") return copyCommand();
@@ -1907,30 +1911,35 @@
       }
     }
 
-    function logEvent() {
-      const start = parseTime(els.clipStart.value);
-      const end = parseTime(els.clipEnd.value) || (els.video.currentTime || 0);
+    function logEvent(kind = "Seizure detection") {
+      const isSeizure = kind === "Seizure detection";
+      const current = els.video.currentTime || 0;
+      const start = isSeizure ? parseTime(els.clipStart.value) : current;
+      const end = isSeizure ? parseTime(els.clipEnd.value) || current : current;
       const clipDuration = Math.max(0, end - start);
       const event = {
-        time: els.video.currentTime || 0,
-        seizureDetected: els.seizureDetected.value,
-        sleepState: els.sleepState.value,
+        kind,
+        time: current,
+        seizureDetected: isSeizure ? els.seizureDetected.value : "",
+        sleepState: kind === "Restless sleep" ? "Asleep" : els.sleepState.value,
         clipStart: start,
         clipEnd: end,
         clipDuration,
         cropLabel: els.cropLabel.value.trim(),
         cropRect: els.cropRect.value.trim(),
-        detectionTags: selectedTags(),
+        detectionTags: [...new Set([...(selectedTags() ? selectedTags().split("; ") : []), ...(kind === "Restless sleep" ? ["restless sleep"] : [])])].join("; "),
         description: els.description.value.trim(),
-        clipFilename: outputFilename(),
-        ffmpegCommand: currentClipCommand(),
+        clipFilename: isSeizure ? outputFilename() : "",
+        ffmpegCommand: isSeizure ? currentClipCommand() : "",
         sourceMetadata: metadata(),
         loggedAt: new Date().toISOString()
       };
       state.events.push(event);
       state.points += 10;
       els.description.value = "";
-      update(`Logged seizure ${event.seizureDetected || "unreviewed"} from ${formatTime(start)} to ${formatTime(end)}.`);
+      update(isSeizure
+        ? `Logged seizure ${event.seizureDetected || "unreviewed"} from ${formatTime(start)} to ${formatTime(end)}.`
+        : `Logged ${kind.toLowerCase()} at ${formatTime(current)}.`);
     }
 
     function loadVideo(item, pathHint = "") {
@@ -2010,6 +2019,7 @@
 
     function importCsvEvents(text) {
       return csvRows(text).map(row => ({
+        kind: row.mode === "note" ? "Note" : row.mode === "behavior" && (row.detection_tags || "").split("; ").includes("restless sleep") ? "Restless sleep" : "Seizure detection",
         time: Number(row.video_time_seconds) || 0,
         seizureDetected: row.seizure_detected || "",
         sleepState: row.asleep_awake || "",
@@ -2621,8 +2631,9 @@
 
       const actions = {
         KeyY: () => runBehaviorAction(behaviors[0]),
-        KeyN: () => runBehaviorAction(behaviors[1]),
-        Slash: () => runBehaviorAction(behaviors[2]),
+        Slash: () => runBehaviorAction(behaviors[1]),
+        KeyT: () => runBehaviorAction(behaviors[2]),
+        KeyR: () => runBehaviorAction(behaviors[3]),
         BracketLeft: () => setClipPoint("start"),
         BracketRight: () => setClipPoint("end"),
         KeyC: copyCommand,

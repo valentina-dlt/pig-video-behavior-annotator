@@ -7,7 +7,7 @@ Local browser tool for **Mode 1: Seizure Detection**. Classification/severity sc
 1. Double-click `Open Pig Annotator.command`.
 2. Select **Videos up to 10th March** once. On reconnect, choose **Allow on every visit**.
 3. Only March 2-9 filenames are queued; one video opens at a time.
-4. Set clip start/end, choose `Yes`, `No`, or `Possible`, add pig/zone and notes.
+4. Set clip start/end, choose `Yes` or `Possible`, add pig/zone and notes.
 5. Export CSV.
 
 Videos are newest-first. Repeated timestamps are collapsed. Finishing a video removes it from the active list and loads the next unfinished file. Use **Show finished** to review completed files.
@@ -37,7 +37,9 @@ Batch clips go to `exported_clips/`.
 ## Shortcuts
 
 - `[` start, `]` end
-- `Y` yes, `N` no, `?` possible
+- `Y` yes, `?` possible
+- `T` timestamped note; `R` restless sleep (Asleep + restless sleep tag)
+- Notes and restless sleep leave the seizure cell blank, use the current video timestamp, and retain per-event video metadata. Existing No annotations remain readable; `N` no longer logs an event.
 - `C` copy clip command
 - `Space` play/pause
 - `Left` / `Right` scrub 5s
