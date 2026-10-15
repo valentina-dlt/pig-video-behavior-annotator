@@ -1994,6 +1994,7 @@
         if (shouldRemember) await rememberFolderHandle(selectedFolder);
       } catch (error) {
         if (error.name !== "AbortError") {
+          recordDiagnostic("folder-connection-error",{errorName:error.name || "Error",message:String(error.message || error)});
           update("Video folder connection failed: " + error.message);
           console.error("Video folder connection failed", error);
         }
@@ -2016,6 +2017,7 @@
           try {
             if (await restoreCachedVideos(selectedFolder)) return;
           } catch (error) {
+            recordDiagnostic("cache-restore-error",{errorName:error.name || "Error",message:String(error.message || error)});
             console.warn("Cached video restore failed; scanning source folder", error);
             els.status.textContent = "Cached catalogue failed: " + error.message + " Scanning folder…";
           }
@@ -2025,6 +2027,7 @@
         els.loadPresetWeek.textContent = "Reconnect remembered folder";
         update("Folder remembered. Click reconnect, then choose Allow on every visit.");
       } catch (error) {
+        recordDiagnostic("folder-restore-error",{errorName:error.name || "Error",message:String(error.message || error)});
         update(`Could not restore the remembered folder: ${error.message}`);
       }
     }
@@ -2049,9 +2052,14 @@
       document.getElementById("markCurrentFinished").disabled = true;
       els.currentVideoLabel.textContent = `Loading ${item.name || "video"}...`;
       try {
+        const fileHandleOpenedAt = performance.now();
         if (item.handle) item.file = await item.handle.getFile();
         if (requestId !== videoLoadRequest) return;
         if (!item.file) throw new Error("The selected video could not be opened.");
+        recordDiagnostic("file-handle-open", {
+          filename:item.name, milliseconds:Math.round(performance.now() - fileHandleOpenedAt),
+          bytes:item.file.size, lastModified:item.file.lastModified
+        });
         const openStartedAt = performance.now();
         await loadVideo(item, item.path);
         if (requestId !== videoLoadRequest) return;
@@ -2084,6 +2092,10 @@
         update(`Loaded ${item.name || item.file.name} from remembered folder.`);
       } catch (error) {
         if (requestId !== videoLoadRequest) return;
+        recordDiagnostic("video-load-error", {
+          filename:item.name, errorName:error.name || "Error", message:String(error.message || error),
+          stack:error.stack || null, media:playerSnapshot()
+        });
         els.currentVideoLabel.textContent = "Video load failed";
         update(`Next video failed to load: ${error.message}`);
       } finally {
