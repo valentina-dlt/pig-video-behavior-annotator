@@ -919,6 +919,7 @@
           <div class="status" id="status" role="status" aria-live="polite">Ready.</div>
           <details class="compact-section" open>
             <summary>Playback diagnostics</summary>
+            <button id="downloadDiagnostics" type="button" style="margin:4px 0 7px;padding:5px 8px;font-size:12px">Download error report</button>
             <div id="playbackHealth" class="subtle" style="padding:6px 0;overflow-wrap:anywhere">Waiting for video…</div>
             <div id="playbackDiagnostics" class="subtle" style="max-height:130px;overflow-y:auto;white-space:pre-wrap;font:11px/1.45 monospace">No playback events yet.</div>
           </details>
@@ -1194,6 +1195,40 @@
     let videoQueue = [];
     let currentQueueIndex = -1;
     let currentVideoUrl = "";
+    const diagnosticHistory = [];
+    function recordDiagnostic(kind, detail = {}) {
+      diagnosticHistory.push({
+        at: new Date().toISOString(), kind,
+        ...(typeof detail === "object" && detail ? detail : {message: String(detail)})
+      });
+      if (diagnosticHistory.length > 800) diagnosticHistory.shift();
+    }
+    function playerSnapshot() {
+      const video = els.video;
+      let bufferAhead = null;
+      try {
+        for (let i = 0; i < video.buffered.length; i++) {
+          if (video.buffered.start(i) <= video.currentTime &&
+              video.buffered.end(i) >= video.currentTime) {
+            bufferAhead = video.buffered.end(i) - video.currentTime;
+            break;
+          }
+        }
+      } catch (_) {}
+      return {
+        seconds: Number(video.currentTime) || 0,
+        speed: video.playbackRate, paused: video.paused,
+        seeking: video.seeking, readyState: video.readyState,
+        networkState: video.networkState,
+        bufferAheadSeconds: bufferAhead,
+        decodedFrames: video.getVideoPlaybackQuality?.()?.totalVideoFrames ?? null,
+        droppedFrames: video.getVideoPlaybackQuality?.()?.droppedVideoFrames ?? null,
+        videoWidth: video.videoWidth, videoHeight: video.videoHeight,
+        errorCode: video.error?.code || null,
+        errorMessage: video.error?.message || null
+      };
+    }
+
     let videoLoadRequest = 0;
     let isVideoLoading = false;
     let loadedVideoId = "";
@@ -1840,6 +1875,26 @@
           item.handle?.kind === "file";
       }).map(item => ({...item, timestamp:new Date(item.timestamp)}));
       if (!items.length) return false;
+      // File handles can survive reloads and re-mounts. Check that the first
+      // cached recording still belongs to the currently authorized directory,
+      // rather than trusting the same-looking folder name alone.
+      let handleRelativePath = undefined;
+      try {
+        handleRelativePath = await Promise.race([
+          series.resolve(items[0].handle),
+          new Promise(resolve => setTimeout(() => resolve(undefined), 5000))
+        ]);
+      } catch (error) {
+        recordDiagnostic("cached-handle-check-error", {message:String(error.message || error)});
+      }
+      if (handleRelativePath === null ||
+          (Array.isArray(handleRelativePath) && !items[0].path.endsWith("/" + handleRelativePath.join("/")))) {
+        recordDiagnostic("cached-handle-rejected", {reason:"Handle is outside the remembered folder or has a different relative path."});
+        throw Error("Saved file handles no longer match the authorized network folder. Refreshing the folder catalogue.");
+      }
+      recordDiagnostic("cached-handle-checked", {
+        relativePath:handleRelativePath, result:handleRelativePath === undefined ? "unverified-timeout" : "inside-remembered-folder"
+      });
       VIDEO_ROOT = "/Volumes/" + series.name + "/";
       els.commonFolder.value = VIDEO_ROOT;
       updatePigPaths();
@@ -1866,13 +1921,21 @@
       updatePigPaths();
       const queued = [];
       const {start: earliest, endExclusive} = reviewBounds();
+      const scanStartTime = performance.now();
       let foldersScanned = 0;
+      let lastScanStatusAt = 0;
+      recordDiagnostic("folder-scan-start", {
+        selectedFolder: selectedFolder.name, resolvedFolderName: series.name
+      });
       async function scan(folder, prefix, depth) {
         if (depth > 7) return;
         foldersScanned++;
-        els.status.textContent = "Scanning folder " + foldersScanned + ": " + prefix +
-          " (" + queued.length + " videos found)";
-        await new Promise(resolve => setTimeout(resolve, 0));
+        const now = performance.now();
+        if (now - lastScanStatusAt >= 400) {
+          els.status.textContent = "Scanning folder " + foldersScanned + ": " + prefix +
+            " (" + queued.length + " videos found)";
+          lastScanStatusAt = now;
+        }
         for await (const [name, handle] of folder.entries()) {
           if (handle.kind === "directory") {
             if (/^\d{6}-\d{6}/.test(name) && !datedFolderOverlapsWeek(name)) continue;
@@ -1887,6 +1950,10 @@
       }
       await scan(series, "", 0);
       videoQueue = deduplicateAndSort(queued);
+      recordDiagnostic("folder-scan-complete", {
+        totalMilliseconds:Math.round(performance.now() - scanStartTime),
+        foldersScanned, mp4Count:queued.length, queueCount:videoQueue.length
+      });
       try { await storeVideoCatalogue(series.name, videoQueue); }
       catch (error) { console.warn("Could not cache video catalogue", error); }
       const repeatsRemoved = queued.length - videoQueue.length;
@@ -1985,23 +2052,14 @@
         if (item.handle) item.file = await item.handle.getFile();
         if (requestId !== videoLoadRequest) return;
         if (!item.file) throw new Error("The selected video could not be opened.");
-        let playbackFile = item.file;
-        let staged = null;
-        try {
-          staged = await prepareLocalVideo(item, item.file, requestId);
-          playbackFile = staged.file;
-        } catch (error) {
-          if (requestId !== videoLoadRequest) return;
-          // Remain operable when disk access or quota fails; state explicitly
-          // that network playback may continue to stutter.
-          console.warn("Using network recording after local preparation failed", error);
-          els.status.textContent = "Local video preparation unavailable: " +
-            error.message + " Using the original network recording.";
-        }
+        const openStartedAt = performance.now();
+        await loadVideo(item, item.path);
         if (requestId !== videoLoadRequest) return;
-        await loadVideo({...item, file:playbackFile}, item.path);
-        if (requestId !== videoLoadRequest) return;
-        if (staged) await removeOldLocalClips(staged.directory, staged.name);
+        recordDiagnostic("video-opened", {
+          filename: item.name, bytes: item.file?.size || 0,
+          milliseconds: Math.round(performance.now() - openStartedAt),
+          source: "saved-network-file-handle"
+        });
         currentQueueIndex = index;
         loadedVideoId = videoIdentity(item.path || item.name || item.file?.name);
         if (resumeVideo && resumeVideo.id === loadedVideoId) {
@@ -2023,7 +2081,7 @@
         renderQueue();
         renderTracker(true);
         els.currentVideoLabel.textContent = item.name || item.file.name;
-        update(`Loaded ${item.name || item.file.name}` + (staged ? " from local disk." : " from the network (local preparation unavailable)."));
+        update(`Loaded ${item.name || item.file.name} from remembered folder.`);
       } catch (error) {
         if (requestId !== videoLoadRequest) return;
         els.currentVideoLabel.textContent = "Video load failed";
@@ -2652,11 +2710,24 @@
       if (playbackMessages.length > 9) playbackMessages.length = 9;
       playbackDiagnostics.textContent = playbackMessages.join("\n");
     }
+    // Capture real browser errors and media transitions for the downloadable report.
+    window.addEventListener("error", event =>
+      recordDiagnostic("javascript-error", {
+        message: event.message, source: event.filename,
+        line: event.lineno, column: event.colno,
+        stack: event.error?.stack || null
+      }));
+    window.addEventListener("unhandledrejection", event =>
+      recordDiagnostic("promise-rejection", {
+        message: String(event.reason?.message || event.reason || "Unknown rejection"),
+        stack: event.reason?.stack || null
+      }));
     for (const name of ["waiting","stalled","suspend","playing","seeking","seeked","error","emptied"]) {
       els.video.addEventListener(name, () => {
         let detail = "";
         if (name === "error") detail = " (code " + (els.video.error?.code || "?") + ")";
         playbackLog(name + detail + " at " + (els.video.currentTime || 0).toFixed(1) + "s");
+        recordDiagnostic("media-" + name, playerSnapshot());
       });
     }
     let lastHealthMediaTime = null;
@@ -2674,7 +2745,10 @@
       const advancing = lastHealthMediaTime !== null && current > lastHealthMediaTime + 0.03;
       const active = !video.paused && !video.seeking && !video.ended && !isVideoLoading;
       frozenHealthTicks = active && !advancing ? frozenHealthTicks + 1 : 0;
-      if (frozenHealthTicks === 2) playbackLog("Video time stopped advancing for ~2s");
+      if (frozenHealthTicks === 2) {
+        playbackLog("Video time stopped advancing for ~2s");
+        recordDiagnostic("media-freeze", playerSnapshot());
+      }
       lastHealthMediaTime = current;
       let bufferAhead = "unknown";
       const buffered = video.buffered;
@@ -2688,8 +2762,11 @@
       const quality = video.getVideoPlaybackQuality?.();
       if (quality) {
         dropped = String(quality.droppedVideoFrames);
-        if (lastDroppedFrames !== null && quality.droppedVideoFrames - lastDroppedFrames >= 10)
-          playbackLog("Dropped " + (quality.droppedVideoFrames - lastDroppedFrames) + " frames in ~1s");
+        if (lastDroppedFrames !== null && quality.droppedVideoFrames - lastDroppedFrames >= 10) {
+          const delta = quality.droppedVideoFrames - lastDroppedFrames;
+          playbackLog("Dropped " + delta + " frames in ~1s");
+          recordDiagnostic("dropped-frames", {...playerSnapshot(), newDroppedFrames: delta});
+        }
         lastDroppedFrames = quality.droppedVideoFrames;
       }
       playbackHealth.textContent =
@@ -2699,73 +2776,62 @@
         " | networkState: " + video.networkState;
     }, 1000);
 
-    // The standard player opens a complete local disk copy instead of
-    // incrementally reading an SMB File during video playback.
-    // Only MP4 bytes are cached; folder handles and annotation data are untouched.
-    function stagedClipFilename(item, file) {
-      const identity = videoIdentity(item.path || item.name || file.name) +
-        "|" + file.size + "|" + file.lastModified;
-      let hash = 2166136261;
-      for (let i = 0; i < identity.length; i++)
-        hash = Math.imul(hash ^ identity.charCodeAt(i), 16777619);
-      return "clip-" + (hash >>> 0).toString(16) + "-" + file.size + ".mp4";
-    }
-
-    async function prepareLocalVideo(item, sourceFile, requestId) {
-      if (!navigator.storage || !navigator.storage.getDirectory)
-        throw new Error("Chrome local-disk storage is unavailable.");
-      const root = await navigator.storage.getDirectory();
-      const directory = await root.getDirectoryHandle("pig-annotator-local-clips", {create:true});
-      const name = stagedClipFilename(item, sourceFile);
-      const handle = await directory.getFileHandle(name, {create:true});
-      const existing = await handle.getFile();
-      if (existing.size === sourceFile.size && sourceFile.size > 0)
-        return {file: existing, directory, name};
-
-      const estimate = await navigator.storage.estimate();
-      const free = (estimate.quota || 0) - (estimate.usage || 0);
-      if (estimate.quota && free < sourceFile.size)
-        throw new Error("Insufficient local browser disk space for this recording (" +
-          (sourceFile.size / 1048576).toFixed(0) + " MB).");
-
-      const writer = await handle.createWritable();
-      let copied = 0;
-      let lastUpdate = 0;
+    document.getElementById("downloadDiagnostics").addEventListener("click", async () => {
+      const button = document.getElementById("downloadDiagnostics");
+      button.disabled = true;
       try {
-        for await (const bytes of sourceFile.stream()) {
-          if (requestId !== videoLoadRequest) throw new Error("Another video was selected.");
-          await writer.write(bytes);
-          copied += bytes.byteLength;
-          if (Date.now() - lastUpdate > 500) {
-            els.currentVideoLabel.textContent = "Preparing " + item.name + " locally: " +
-              Math.floor(copied / sourceFile.size * 100) + "%";
-            lastUpdate = Date.now();
-          }
-        }
-        await writer.close();
+        let mounts = null, mountError = null, folderInfo = null;
+        try {
+          const response = await fetch("/api/mount-diagnostics", {cache:"no-store"});
+          if (!response.ok) throw new Error("Mount report HTTP " + response.status);
+          mounts = await response.json();
+        } catch (error) { mountError = String(error.message || error); }
+        try {
+          const root = await savedFolderHandle();
+          folderInfo = root ? {name:root.name, kind:root.kind,
+            permission:await root.queryPermission({mode:"read"})} : null;
+        } catch (error) { folderInfo = {error:String(error.message || error)}; }
+        const item = videoQueue[currentQueueIndex];
+        const report = {
+          schemaVersion: 1,
+          generatedAt: new Date().toISOString(),
+          explanation: "Media errors and OS mounts; synthetic display paths are NOT verified macOS paths.",
+          environment: {
+            userAgent: navigator.userAgent, userAgentPlatform: navigator.platform,
+            origin: location.origin
+          },
+          folder: {
+            remembered:folderInfo,
+            syntheticVideoRoot:VIDEO_ROOT,
+            selectedFilename:item?.name || null,
+            queuedPath:item?.path || null,
+            selectedFileSize:item?.file?.size ?? null,
+            selectedFileLastModified:item?.file?.lastModified ?? null,
+            queueLength:videoQueue.length,
+            currentQueueIndex,
+            loadedVideoId
+          },
+          mounts, mountError,
+          mediaNow:playerSnapshot(),
+          events:diagnosticHistory,
+          chromeMediaPanel: "Chrome DevTools > More tools > Media > player > right-click > Save player info (separate decoder-level JSON export)."
+        };
+        const blob = new Blob([JSON.stringify(report,null,2)], {type:"application/json"});
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "pig-annotator-diagnostics-" + new Date().toISOString().replace(/[:.]/g,"-") + ".json";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(()=>URL.revokeObjectURL(url), 1000);
+        playbackLog("Diagnostic JSON downloaded with " + diagnosticHistory.length + " events.");
       } catch (error) {
-        await writer.abort().catch(() => {});
-        await directory.removeEntry(name).catch(() => {});
-        throw error;
+        playbackLog("Could not export diagnostics: " + error.message);
+      } finally {
+        button.disabled = false;
       }
-      const ready = await handle.getFile();
-      if (ready.size !== sourceFile.size) {
-        await directory.removeEntry(name).catch(() => {});
-        throw new Error("Local recording copy did not finish correctly.");
-      }
-      return {file:ready, directory, name};
-    }
-
-    async function removeOldLocalClips(directory, keepName) {
-      try {
-        for await (const [name] of directory.entries()) {
-          if (name !== keepName && name.startsWith("clip-") && name.endsWith(".mp4"))
-            await directory.removeEntry(name);
-        }
-      } catch (error) {
-        console.warn("Local video cache cleanup was incomplete", error);
-      }
-    }
+    });
 
     // Video mounting is folder-first. Individual file selection is intentionally disabled.
     els.loadPresetWeek.addEventListener("click", loadPresetWeek);
