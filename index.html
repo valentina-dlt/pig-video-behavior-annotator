@@ -836,8 +836,6 @@
         <button id="toggleToolbar" type="button" aria-expanded="false" aria-controls="sessionToolbar">Show session controls</button>
       </div>
       <div class="header-actions" id="sessionToolbar" hidden>
-        <button id="updateFromGithub" type="button" title="Safely save this pig and pull the newest GitHub code">Update from GitHub</button>
-        <span id="githubUpdateStatus" class="subtle" role="status" aria-live="polite"></span>
         <label>Active pig <select id="activePig" aria-label="Active pig"><option value="17">Pig 17</option></select></label>
         <button id="addPig" type="button">+ New pig</button>
         <label>End of review week <input id="pigWeekEnd" type="datetime-local" value="2023-03-09T05:59:58"></label>
@@ -851,6 +849,14 @@
         <button id="clearAll" class="danger" type="button">Clear</button>
       </div>
     </header>
+
+    <details class="panel" style="margin:6px 10px;padding:8px 12px">
+      <summary style="cursor:pointer">Program updates</summary>
+      <div class="row" style="margin-top:8px">
+        <button id="updateFromGithub" type="button" title="Safely save this pig and pull the newest GitHub code">Update from GitHub</button>
+        <span id="githubUpdateStatus" class="subtle" role="status" aria-live="polite"></span>
+      </div>
+    </details>
 
     <section class="panel setup-panel" id="setupPanel" hidden>
       <div class="mode-banner">Seizure Detection</div>
@@ -917,6 +923,11 @@
       <aside class="side">
         <section class="panel">
           <div class="status" id="status" role="status" aria-live="polite">Ready.</div>
+          <details class="compact-section" open>
+            <summary>Playback diagnostics</summary>
+            <div id="playbackHealth" class="subtle" style="padding:6px 0;overflow-wrap:anywhere">Waiting for video…</div>
+            <div id="playbackDiagnostics" class="subtle" style="max-height:130px;overflow-y:auto;white-space:pre-wrap;font:11px/1.45 monospace">No playback events yet.</div>
+          </details>
           <div class="video-progress-summary">
             <div class="row">
               <strong id="finishedVideoSummary">Finished 0 / 0 videos</strong>
@@ -2562,6 +2573,63 @@
       localStorage.removeItem("pigVideoAnnotatorDraft");
       setAutosaveStatus("Autosave cleared");
     }
+
+    // Lightweight, read-only diagnostics. Never seek, pause, save, or modify playback.
+    const playbackHealth = document.getElementById("playbackHealth");
+    const playbackDiagnostics = document.getElementById("playbackDiagnostics");
+    const playbackMessages = [];
+    function playbackLog(label) {
+      const line = new Date().toLocaleTimeString() + " — " + label;
+      playbackMessages.unshift(line);
+      if (playbackMessages.length > 9) playbackMessages.length = 9;
+      playbackDiagnostics.textContent = playbackMessages.join("\\n");
+    }
+    for (const name of ["waiting","stalled","suspend","playing","seeking","seeked","error","emptied"]) {
+      els.video.addEventListener(name, () => {
+        let detail = "";
+        if (name === "error") detail = " (code " + (els.video.error?.code || "?") + ")";
+        playbackLog(name + detail + " at " + (els.video.currentTime || 0).toFixed(1) + "s");
+      });
+    }
+    let lastHealthMediaTime = null;
+    let frozenHealthTicks = 0;
+    let lastDroppedFrames = null;
+    window.setInterval(() => {
+      const video = els.video;
+      const current = video.currentTime || 0;
+      if (!video.src) {
+        playbackHealth.textContent = "No loaded video";
+        lastHealthMediaTime = null;
+        frozenHealthTicks = 0;
+        return;
+      }
+      const advancing = lastHealthMediaTime !== null && current > lastHealthMediaTime + 0.03;
+      const active = !video.paused && !video.seeking && !video.ended && !isVideoLoading;
+      frozenHealthTicks = active && !advancing ? frozenHealthTicks + 1 : 0;
+      if (frozenHealthTicks === 2) playbackLog("Video time stopped advancing for ~2s");
+      lastHealthMediaTime = current;
+      let bufferAhead = "unknown";
+      const buffered = video.buffered;
+      for (let i = 0; i < buffered.length; i++) {
+        if (buffered.start(i) <= current && buffered.end(i) >= current) {
+          bufferAhead = Math.max(0, buffered.end(i) - current).toFixed(1) + "s";
+          break;
+        }
+      }
+      let dropped = "unavailable";
+      const quality = video.getVideoPlaybackQuality?.();
+      if (quality) {
+        dropped = String(quality.droppedVideoFrames);
+        if (lastDroppedFrames !== null && quality.droppedVideoFrames - lastDroppedFrames >= 10)
+          playbackLog("Dropped " + (quality.droppedVideoFrames - lastDroppedFrames) + " frames in ~1s");
+        lastDroppedFrames = quality.droppedVideoFrames;
+      }
+      playbackHealth.textContent =
+        (isVideoLoading ? "Loading" : video.seeking ? "Seeking" : video.paused ? "Paused" : advancing ? "Playing" : "No time progress") +
+        " | " + video.playbackRate + "x | buffer ahead: " + bufferAhead +
+        " | dropped frames: " + dropped + " | readyState: " + video.readyState +
+        " | networkState: " + video.networkState;
+    }, 1000);
 
     // Video mounting is folder-first. Individual file selection is intentionally disabled.
     els.loadPresetWeek.addEventListener("click", loadPresetWeek);
