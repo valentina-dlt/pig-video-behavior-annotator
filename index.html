@@ -1923,7 +1923,7 @@
       document.getElementById("markCurrentFinished").disabled = true;
       els.currentVideoLabel.textContent = `Loading ${item.name || "video"}...`;
       try {
-        if (item.handle) item.file = await item.handle.getFile();
+        if (item.handle && !item.file) item.file = await item.handle.getFile();
         if (requestId !== videoLoadRequest) return;
         if (!item.file) throw new Error("The selected video could not be opened.");
         await loadVideo(item, item.path);
@@ -2066,10 +2066,10 @@
     function loadVideo(item, pathHint = "") {
       if (!item) return;
       const file = item.file || item;
-      // Switching clips intentionally cancels pending play requests.
-      if (!els.video.paused) els.video.pause();
+      els.video.pause();
       updatePlayPauseButton();
       els.video.removeAttribute("src");
+      els.video.load();
       if (currentVideoUrl) URL.revokeObjectURL(currentVideoUrl);
       currentVideoUrl = URL.createObjectURL(file);
       state.videoName = item.name || file.name;
@@ -2081,7 +2081,7 @@
       return new Promise((resolve, reject) => {
         const timeout = window.setTimeout(() => finish(new Error("Timed out while opening the video.")), 60000);
         const onLoaded = () => finish();
-        const onError = () => finish(new Error("Chrome media error " + (els.video.error?.code || "?") + ": " + (els.video.error?.message || "Could not decode or read the MP4 from the network.")));
+        const onError = () => finish(new Error(els.video.error?.message || "Chrome could not open this video."));
         const finish = error => {
           window.clearTimeout(timeout);
           els.video.removeEventListener("loadedmetadata", onLoaded);
@@ -2091,11 +2091,9 @@
         };
         els.video.addEventListener("loadedmetadata", onLoaded);
         els.video.addEventListener("error", onError);
-        // Decode metadata at 1x, but preserve the user's chosen speed.
-        // The loadedmetadata handler restores that same speed for every video.
-        els.video.defaultPlaybackRate = 1;
-        els.video.playbackRate = 1;
         els.video.src = currentVideoUrl;
+        els.video.defaultPlaybackRate = preferredPlaybackRate;
+        els.video.playbackRate = preferredPlaybackRate;
         applyAudioSettings();
         applyPlaybackZoom();
         els.video.load();
