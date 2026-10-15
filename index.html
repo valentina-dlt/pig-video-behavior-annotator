@@ -1957,7 +1957,7 @@
 
     function renderEvents() {
       els.eventRows.innerHTML = "";
-      state.events.slice().reverse().forEach((event, reverseIndex) => {
+      state.events.slice(-4).reverse().forEach((event, reverseIndex) => {
         const index = state.events.length - reverseIndex;
         const row = document.createElement("tr");
         row.innerHTML = `
