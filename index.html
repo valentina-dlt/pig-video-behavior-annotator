@@ -2712,8 +2712,14 @@
         currentWatchPosition = {id: loadedVideoId, seconds: els.video.currentTime};
       }
       const now = Date.now();
-      // Time updates can arrive many times per second. Limit DOM writes.
-      if (now - lastPlaybackUiAt < 500) return;
+      // Playback-time data stays in memory continuously, but UI DOM writes
+      // happen at most once every 2 seconds to avoid distracting redraws.
+      // Resume checkpoints are separate and do not depend on UI refreshes.
+      if (currentWatchPosition && now - lastPositionLocalSaveAt >= 5000) {
+        localStorage.setItem("pigWatchPosition-" + activePig, JSON.stringify(currentWatchPosition));
+        lastPositionLocalSaveAt = now;
+      }
+      if (now - lastPlaybackUiAt < 2000) return;
       lastPlaybackUiAt = now;
       const progress = state.duration ? Math.min(100, state.maxViewed / state.duration * 100) : 0;
       els.minutesDone.textContent = Math.floor(state.maxViewed / 60);
@@ -2723,14 +2729,9 @@
         " at " + els.video.playbackRate.toFixed(2) + "x";
       els.scrubberTime.textContent =
         formatTime(els.video.currentTime) + " / " + formatTime(state.duration);
-      els.videoScrubber.max = Number.isFinite(state.duration) ? String(state.duration) : "0";
+      const maxTime = Number.isFinite(state.duration) ? String(state.duration) : "0";
+      if (els.videoScrubber.max !== maxTime) els.videoScrubber.max = maxTime;
       els.videoScrubber.value = String(Math.min(els.video.currentTime || 0, state.duration || 0));
-      // Keep playback responsive: checkpoint the tiny position record locally,
-      // and save the complete research session only occasionally.
-      if (currentWatchPosition && now - lastPositionLocalSaveAt >= 5000) {
-        localStorage.setItem("pigWatchPosition-" + activePig, JSON.stringify(currentWatchPosition));
-        lastPositionLocalSaveAt = now;
-      }
       // No full session/CSV disk writes while simply watching a video.
       // Annotation edits, pauses, and explicit saves still persist normally.
     });
