@@ -2577,6 +2577,8 @@
       }
     });
     els.video.addEventListener("ratechange", () => {
+      // The temporary 1x during media loading must not replace the saved speed.
+      if (isVideoLoading) return;
       preferredPlaybackRate = els.video.playbackRate;
       localStorage.setItem("pigVideoPlaybackRate", String(preferredPlaybackRate));
       applyAudioSettings();
