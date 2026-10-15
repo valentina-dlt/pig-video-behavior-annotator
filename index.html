@@ -1069,7 +1069,7 @@
     const FOLDER_DB_NAME = "pig-video-annotator";
     const FOLDER_STORE_NAME = "folder-handles";
     let FOLDER_HANDLE_KEY = "videos-up-to-10-march";
-    const PLAYBACK_RATES = [0.25, 0.5, 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 20, 24, 26, 28, 30];
+    const PLAYBACK_RATES = [0.25, 0.5, 1, 1.5, 2, 3, 4, 6, 8, 12, 16];
 
     const worklistToggle = document.getElementById("toggleWorklist");
     const setupPanel = document.getElementById("setupPanel");
@@ -1192,7 +1192,7 @@
     let trackerRows = [];
     let trackerFinished = {};
     let showFinished = false;
-    let preferredPlaybackRate = Number(localStorage.getItem("pigVideoPlaybackRate")) || 1;
+    let preferredPlaybackRate = Math.min(16, Math.max(0.25, Number(localStorage.getItem("pigVideoPlaybackRate")) || 1));
     let preferredVolume = Number(localStorage.getItem("pigVideoVolume") ?? 1);
     let preferredMuted = localStorage.getItem("pigVideoMuted") === "true";
     let playbackZoom = JSON.parse(localStorage.getItem("pigVideoPlaybackZoom") || '{"scale":1,"x":0,"y":0}');
