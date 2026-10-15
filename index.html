@@ -1069,7 +1069,7 @@
     const FOLDER_DB_NAME = "pig-video-annotator";
     const FOLDER_STORE_NAME = "folder-handles";
     let FOLDER_HANDLE_KEY = "videos-up-to-10-march";
-    const PLAYBACK_RATES = [0.25, 0.5, 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 20, 24];
+    const PLAYBACK_RATES = [0.25, 0.5, 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 20, 24, 26, 28, 30];
 
     const worklistToggle = document.getElementById("toggleWorklist");
     const setupPanel = document.getElementById("setupPanel");
@@ -1212,40 +1212,10 @@
       return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
     }
 
-    let acceleratedFrame = 0;
-    let acceleratedLastTick = 0;
-    let acceleratedTarget = 0;
-    function acceleratedTick(now) {
-      if (preferredPlaybackRate <= 16 || els.video.paused || !els.video.src) {
-        acceleratedFrame = 0;
-        return;
-      }
-      if (!acceleratedLastTick) {
-        acceleratedLastTick = now;
-        acceleratedTarget = els.video.currentTime;
-      } else {
-        const elapsed = Math.min(0.2, (now - acceleratedLastTick) / 1000);
-        acceleratedLastTick = now;
-        acceleratedTarget = Math.min(els.video.duration || Infinity,
-          acceleratedTarget + elapsed * preferredPlaybackRate);
-        // Explicit fast-scan mode: periodic seeking may skip undecoded frames.
-        if (!els.video.seeking && acceleratedTarget - els.video.currentTime > 0.15) {
-          els.video.currentTime = acceleratedTarget;
-        }
-      }
-      acceleratedFrame = requestAnimationFrame(acceleratedTick);
-    }
     function applyPlaybackRate() {
-      const rate = Math.min(16, preferredPlaybackRate);
-      els.video.defaultPlaybackRate = rate;
-      els.video.playbackRate = rate;
+      els.video.defaultPlaybackRate = preferredPlaybackRate;
+      els.video.playbackRate = preferredPlaybackRate;
       localStorage.setItem("pigVideoPlaybackRate", String(preferredPlaybackRate));
-      cancelAnimationFrame(acceleratedFrame);
-      acceleratedFrame = 0;
-      acceleratedLastTick = 0;
-      if (preferredPlaybackRate > 16 && !els.video.paused) {
-        acceleratedFrame = requestAnimationFrame(acceleratedTick);
-      }
       applyAudioSettings();
     }
     function changePlaybackRate(direction) {
@@ -1254,10 +1224,15 @@
         ? PLAYBACK_RATES.findIndex(rate => rate > current + 0.001)
         : PLAYBACK_RATES.findLastIndex(rate => rate < current - 0.001);
       const nextIndex = index < 0 ? (direction > 0 ? PLAYBACK_RATES.length - 1 : 0) : index;
+      const previous = preferredPlaybackRate;
       preferredPlaybackRate = PLAYBACK_RATES[nextIndex];
-      applyPlaybackRate();
-      update(`Playback set to ${preferredPlaybackRate}x` +
-        (preferredPlaybackRate > 16 ? " fast scan (frames may be skipped; do not use for definitive seizure exclusion)." : "."));
+      try {
+        applyPlaybackRate();
+        update(`Playback speed set to ${els.video.playbackRate}x.`);
+      } catch (error) {
+        preferredPlaybackRate = previous;
+        update("Chrome rejected that playback speed: " + error.message);
+      }
     }
 
     function updatePlayPauseButton() {
@@ -2529,14 +2504,12 @@
       updatePlayPauseButton();
       update(`Video loaded at ${preferredPlaybackRate}x.`);
     });
-    els.video.addEventListener("play", () => { updatePlayPauseButton(); applyPlaybackRate(); });
-    els.video.addEventListener("pause", () => { updatePlayPauseButton(); cancelAnimationFrame(acceleratedFrame); acceleratedFrame = 0; acceleratedLastTick = 0; });
+    els.video.addEventListener("play", updatePlayPauseButton);
+    els.video.addEventListener("pause", updatePlayPauseButton);
     els.video.addEventListener("timeupdate", () => update());
     els.video.addEventListener("ratechange", () => {
-      if (preferredPlaybackRate <= 16) {
-        preferredPlaybackRate = els.video.playbackRate;
-        localStorage.setItem("pigVideoPlaybackRate", String(preferredPlaybackRate));
-      }
+      preferredPlaybackRate = els.video.playbackRate;
+      localStorage.setItem("pigVideoPlaybackRate", String(preferredPlaybackRate));
       applyAudioSettings();
       update();
     });
