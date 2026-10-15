@@ -1805,26 +1805,15 @@
 
     async function queueSavedWeek(selectedFolder) {
       const series = await findSeriesFolder(selectedFolder);
-      // Keep the persisted network mount root instead of inventing a path from
-      // whichever subfolder the user happens to select in Chrome.
-      const knownRoot = "/Volumes/Pens 1-12- Litter 2 and 3- Jan 23 onwards/";
-      VIDEO_ROOT = knownRoot;
+      VIDEO_ROOT = "/Volumes/" + series.name + "/";
       els.commonFolder.value = VIDEO_ROOT;
       updatePigPaths();
       const queued = [];
       const {start: earliest, endExclusive} = reviewBounds();
-      let foldersScanned = 0;
-      els.status.textContent = "Scanning the saved video folder for Pig " + activePig + "…";
       async function scan(folder, prefix, depth) {
         if (depth > 7) return;
-        foldersScanned++;
-        els.status.textContent = "Scanning network folders: " + foldersScanned +
-          " checked, " + queued.length + " videos in the review week…";
         for await (const [name, handle] of folder.entries()) {
           if (handle.kind === "directory") {
-            // Date-coded folders outside the review week cannot contain relevant footage.
-            // Still traverse non-date folders for other pig-specific layouts.
-            if (/^\d{6}-\d{6}/.test(name) && !datedFolderOverlapsWeek(name)) continue;
             await scan(handle, prefix + name + "/", depth + 1);
           } else if (/\.mp4$/i.test(name)) {
             const timestamp = parseVideoDate(name);
@@ -1837,7 +1826,7 @@
       await scan(series, "", 0);
       videoQueue = deduplicateAndSort(queued);
       const repeatsRemoved = queued.length - videoQueue.length;
-      if (!videoQueue.length) throw Error("No matching videos found in the connected folder for this pig’s seven-day window. Confirm the network share is mounted and the review end date is correct.");
+      if (!videoQueue.length) throw Error("No MP4 timestamps matched this pig's selected seven-day window.");
       const resumeIndex = resumeVideo
         ? videoQueue.findIndex(item => videoIdentity(item.path || item.name) === resumeVideo.id)
         : -1;
