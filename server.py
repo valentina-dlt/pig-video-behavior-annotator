@@ -61,6 +61,35 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urlsplit(self.path)
+        if parsed.path == "/api/mount-diagnostics":
+            # Read the OS mount table only; never recursively traverse SMB
+            # shares or download video data for this report.
+            report = {"mounts": [], "volume_names": [], "errors": []}
+            try:
+                mount_result = subprocess.run(
+                    ["mount"], capture_output=True, text=True, timeout=5, check=False
+                )
+                if mount_result.returncode:
+                    report["errors"].append("mount command failed: " +
+                                            mount_result.stderr.strip()[:200])
+                for line in mount_result.stdout.splitlines():
+                    match = re.search(r" on (/Volumes/[^()]+) \\(([^)]*)\\)", line)
+                    if not match:
+                        continue
+                    target = match.group(1).strip()
+                    options = match.group(2).split(",")
+                    filesystem = options[0].strip() if options else "unknown"
+                    report["mounts"].append({
+                        "target": target, "filesystem": filesystem,
+                        "network": filesystem.lower() in ("smbfs", "nfs", "webdav")
+                    })
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                report["errors"].append("Could not read mount table: " + str(exc))
+            try:
+                report["volume_names"] = sorted(os.listdir("/Volumes"))[:100]
+            except OSError as exc:
+                report["errors"].append("Could not list /Volumes: " + str(exc))
+            return self.respond(200, report)
         if parsed.path == "/api/update-status":
             status = DATA_DIR / "update-status.json"
             if not status.exists():
