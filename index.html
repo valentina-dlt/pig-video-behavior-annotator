@@ -857,10 +857,10 @@
       <div class="video-toolbar">
         <div class="file-zone" id="dropZone">
           <strong>Load the one-week video set</strong>
-          <span>Select <b>Videos up to 10th March</b>. Only March 2-9 filenames are queued; one video opens at a time.</span>
+          <span>Connect the university network video folder once. The selected pig’s seven-day date window filters videos automatically.</span>
           <div class="row">
-            <input id="videoInput" type="file" accept="video/mp4,video/*" multiple>
-            <button id="loadPresetWeek" class="primary" type="button">Choose Videos up to 10th March</button>
+            <input id="videoInput" type="file" hidden aria-hidden="true" tabindex="-1">
+            <button id="loadPresetWeek" class="primary" type="button">Connect video folder</button>
           </div>
           <span class="subtle" id="queueStatus">No videos queued.</span>
         </div>
@@ -1786,7 +1786,10 @@
 
     async function queueSavedWeek(selectedFolder) {
       const series = await findSeriesFolder(selectedFolder);
-      VIDEO_ROOT = "/Volumes/" + series.name + "/";
+      // Keep the persisted network mount root instead of inventing a path from
+      // whichever subfolder the user happens to select in Chrome.
+      const knownRoot = "/Volumes/Pens 1-12- Litter 2 and 3- Jan 23 onwards/";
+      VIDEO_ROOT = knownRoot;
       els.commonFolder.value = VIDEO_ROOT;
       updatePigPaths();
       const queued = [];
@@ -1807,7 +1810,7 @@
       await scan(series, "", 0);
       videoQueue = deduplicateAndSort(queued);
       const repeatsRemoved = queued.length - videoQueue.length;
-      if (!videoQueue.length) throw Error("No MP4 timestamps matched this pig's selected seven-day window.");
+      if (!videoQueue.length) throw Error("No matching videos found in the connected folder for this pig’s seven-day window. Confirm the network share is mounted and the review end date is correct.");
       currentQueueIndex = 0;
       renderQueue();
       buildTracker();
@@ -1840,7 +1843,10 @@
         await queueSavedWeek(selectedFolder);
         if (shouldRemember) await rememberFolderHandle(selectedFolder);
       } catch (error) {
-        if (error.name !== "AbortError") update(error.message);
+        if (error.name !== "AbortError") {
+          update("Video folder connection failed: " + error.message);
+          console.error("Video folder connection failed", error);
+        }
       } finally {
         els.loadPresetWeek.disabled = false;
       }
@@ -2495,7 +2501,7 @@
       setAutosaveStatus("Autosave cleared");
     }
 
-    els.videoInput.addEventListener("change", event => queueFiles(event.target.files));
+    // Video mounting is folder-first. Individual file selection is intentionally disabled.
     els.loadPresetWeek.addEventListener("click", loadPresetWeek);
     els.video.addEventListener("loadedmetadata", () => {
       applyPlaybackRate();
