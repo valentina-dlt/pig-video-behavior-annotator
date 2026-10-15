@@ -73,7 +73,7 @@ class Handler(SimpleHTTPRequestHandler):
                     report["errors"].append("mount command failed: " +
                                             mount_result.stderr.strip()[:200])
                 for line in mount_result.stdout.splitlines():
-                    match = re.search(r" on (/Volumes/[^()]+) \\(([^)]*)\\)", line)
+                    match = re.search(r" on (/Volumes/[^()]+) \(([^)]*)\)", line)
                     if not match:
                         continue
                     target = match.group(1).strip()
