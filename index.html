@@ -2042,6 +2042,126 @@
       }
     }
 
+    // Video-only virtual MP4: hide audio 'trak' metadata in an immutable
+    // Blob view. Blob slices still reference the original network File; this
+    // does not download/copy, write to, or modify the original recording.
+    // Keep box lengths and every media-data byte unchanged so all video
+    // sample offsets, timestamping and seeking remain valid.
+    async function videoOnlyPlaybackView(file) {
+      const startedAt = performance.now();
+      const size = file.size;
+      if (!size || size < 16) throw Error("MP4 is empty or incomplete.");
+      function fourcc(data, offset) {
+        return String.fromCharCode(data[offset], data[offset+1],
+          data[offset+2], data[offset+3]);
+      }
+      function boxAt(bytes, view, offset, end) {
+        if (offset + 8 > end) throw Error("Incomplete MP4 box header.");
+        let length = view.getUint32(offset, false);
+        const type = fourcc(bytes, offset + 4);
+        let headerSize = 8;
+        if (length === 1) {
+          if (offset + 16 > end) throw Error("Incomplete extended MP4 box header.");
+          const wide = view.getBigUint64(offset + 8, false);
+          if (wide > BigInt(Number.MAX_SAFE_INTEGER))
+            throw Error("MP4 box is too large.");
+          length = Number(wide);
+          headerSize = 16;
+        } else if (length === 0) {
+          length = end - offset;
+        }
+        if (length < headerSize || offset + length > end)
+          throw Error("Invalid MP4 box size (" + type + ").");
+        return {type, offset, length, headerSize, data:offset + headerSize,
+          end:offset + length};
+      }
+      function children(bytes, view, start, end) {
+        const result = [];
+        let cursor = start;
+        while (cursor + 8 <= end) {
+          const box = boxAt(bytes, view, cursor, end);
+          result.push(box);
+          cursor = box.end;
+          if (result.length > 20000) throw Error("Too many MP4 boxes.");
+        }
+        if (cursor !== end) throw Error("Truncated MP4 box list.");
+        return result;
+      }
+
+      // Read only MP4 box headers to locate 'moov'. Large 'mdat' video data
+      // is SKIPPED by file offset, not streamed or copied before playback.
+      let moovOffset = -1, moovLength = 0, moovHeaderSize = 0;
+      let cursor = 0;
+      for (let n = 0; cursor < size && n < 2000; n++) {
+        const raw = new Uint8Array(
+          await file.slice(cursor, Math.min(cursor + 16, size)).arrayBuffer());
+        const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+        if (raw.length < 8) throw Error("Truncated top-level MP4 box.");
+        let length = view.getUint32(0, false);
+        const type = fourcc(raw, 4);
+        let head = 8;
+        if (length === 1) {
+          if (raw.length < 16) throw Error("Truncated extended MP4 header.");
+          const longSize = view.getBigUint64(8, false);
+          if (longSize > BigInt(Number.MAX_SAFE_INTEGER))
+            throw Error("Oversized MP4 box.");
+          length = Number(longSize);
+          head = 16;
+        } else if (length === 0) length = size - cursor;
+        if (length < head || cursor + length > size)
+          throw Error("Invalid top-level MP4 box " + type + ".");
+        if (type === "moov") {
+          moovOffset = cursor;
+          moovLength = length;
+          moovHeaderSize = head;
+          break;
+        }
+        cursor += length;
+      }
+      if (moovOffset < 0) throw Error("MP4 movie header (moov) not found.");
+      if (moovLength > 64 * 1024 * 1024)
+        throw Error("MP4 metadata unusually large; playback view not changed.");
+      const meta = new Uint8Array(
+        await file.slice(moovOffset, moovOffset + moovLength).arrayBuffer());
+      if (meta.length !== moovLength) throw Error("Could not read complete MP4 metadata.");
+      const view = new DataView(meta.buffer, meta.byteOffset, meta.byteLength);
+      let audioTracks = 0, videoTracks = 0;
+      const patches = [];
+      for (const track of children(meta, view, moovHeaderSize, meta.length)) {
+        if (track.type !== "trak") continue;
+        const mdia = children(meta, view, track.data, track.end)
+          .find(box => box.type === "mdia");
+        if (!mdia) continue;
+        const hdlr = children(meta, view, mdia.data, mdia.end)
+          .find(box => box.type === "hdlr");
+        if (!hdlr || hdlr.data + 12 > hdlr.end) continue;
+        const trackType = fourcc(meta, hdlr.data + 8);
+        if (trackType === "vide") videoTracks++;
+        if (trackType === "soun") {
+          audioTracks++;
+          patches.push(moovOffset + track.offset + 4);
+        }
+      }
+      if (!videoTracks) throw Error("Could not identify the video track in the MP4.");
+      if (!audioTracks) return {blob:file, audioTracks:0, videoTracks,
+        setupMs:Math.round(performance.now() - startedAt)};
+      // Replace ONLY the four-byte 'trak' box type with 'free' inside a
+      // new Blob view. No audio track is exposed to the Chrome media pipeline.
+      // The source MP4 itself is never opened for writing.
+      const parts = [];
+      let from = 0;
+      for (const offset of patches.sort((a,b) => a-b)) {
+        parts.push(file.slice(from, offset));
+        parts.push(Uint8Array.of(102,114,101,101)); // ASCII 'free'
+        from = offset + 4;
+      }
+      parts.push(file.slice(from));
+      const blob = new Blob(parts, {type:"video/mp4"});
+      if (blob.size !== file.size) throw Error("Virtual MP4 size mismatch.");
+      return {blob, audioTracks, videoTracks,
+        setupMs:Math.round(performance.now() - startedAt)};
+    }
+
     async function loadQueuedVideo(index) {
       const item = videoQueue[index];
       if (!item) return;
@@ -2060,13 +2180,23 @@
           filename:item.name, milliseconds:Math.round(performance.now() - fileHandleOpenedAt),
           bytes:item.file.size, lastModified:item.file.lastModified
         });
+        const videoOnly = await videoOnlyPlaybackView(item.file);
+        if (requestId !== videoLoadRequest) return;
+        recordDiagnostic("audio-track-excluded", {
+          filename:item.name, excludedAudioTracks:videoOnly.audioTracks,
+          retainedVideoTracks:videoOnly.videoTracks,
+          setupMilliseconds:videoOnly.setupMs,
+          virtualBytes:videoOnly.blob.size,
+          originalBytes:item.file.size,
+          originalRecordingUntouched:true
+        });
         const openStartedAt = performance.now();
-        await loadVideo(item, item.path);
+        await loadVideo({...item, file:videoOnly.blob}, item.path);
         if (requestId !== videoLoadRequest) return;
         recordDiagnostic("video-opened", {
           filename: item.name, bytes: item.file?.size || 0,
           milliseconds: Math.round(performance.now() - openStartedAt),
-          source: "saved-network-file-handle"
+          source: "network-file-video-only-virtual-mp4"
         });
         currentQueueIndex = index;
         loadedVideoId = videoIdentity(item.path || item.name || item.file?.name);
@@ -2089,7 +2219,9 @@
         renderQueue();
         renderTracker(true);
         els.currentVideoLabel.textContent = item.name || item.file.name;
-        update(`Loaded ${item.name || item.file.name} from remembered folder.`);
+        update("Loaded " + (item.name || item.file.name) +
+          " for video-only review (" + videoOnly.audioTracks +
+          " audio track(s) excluded; original recording unchanged).");
       } catch (error) {
         if (requestId !== videoLoadRequest) return;
         recordDiagnostic("video-load-error", {
