@@ -2217,7 +2217,22 @@
         }
         if (requestId !== videoLoadRequest) return;
         const openStartedAt = performance.now();
-        await loadVideo({...item,file:playbackSource}, item.path, streamUrl);
+        try {
+          await loadVideo({...item,file:playbackSource}, item.path, streamUrl);
+        } catch (error) {
+          if (!streamUrl || requestId !== videoLoadRequest) throw error;
+          // If the local HTTP relay cannot serve this video, resume the
+          // original authorized network handle automatically. Never risk
+          // rendering the worklist unusable because a streaming endpoint failed.
+          recordDiagnostic("network-stream-player-fallback", {
+            filename:item.name,reason:String(error.message || error)
+          });
+          const fallback = await videoOnlyPlaybackView(item.file);
+          if (requestId !== videoLoadRequest) return;
+          streamUrl = null;
+          delivery = "saved-network-file-handle-fallback";
+          await loadVideo({...item,file:fallback.blob},item.path);
+        }
         if (requestId !== videoLoadRequest) return;
         recordDiagnostic("video-opened", {
           filename:item.name, bytes:item.file?.size || 0,
