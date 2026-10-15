@@ -1804,10 +1804,18 @@
       updatePigPaths();
       const queued = [];
       const {start: earliest, endExclusive} = reviewBounds();
+      let foldersScanned = 0;
+      els.status.textContent = "Scanning the saved video folder for Pig " + activePig + "…";
       async function scan(folder, prefix, depth) {
         if (depth > 7) return;
+        foldersScanned++;
+        els.status.textContent = "Scanning network folders: " + foldersScanned +
+          " checked, " + queued.length + " videos in the review week…";
         for await (const [name, handle] of folder.entries()) {
           if (handle.kind === "directory") {
+            // Date-coded folders outside the review week cannot contain relevant footage.
+            // Still traverse non-date folders for other pig-specific layouts.
+            if (/^\d{6}-\d{6}/.test(name) && !datedFolderOverlapsWeek(name)) continue;
             await scan(handle, prefix + name + "/", depth + 1);
           } else if (/\.mp4$/i.test(name)) {
             const timestamp = parseVideoDate(name);
@@ -1867,6 +1875,7 @@
 
     async function restoreRememberedFolder() {
       try {
+        els.status.textContent = "Checking saved video-folder permission…";
         const selectedFolder = await savedFolderHandle();
         if (!selectedFolder) {
           els.loadPresetWeek.textContent = "Connect video folder";
@@ -1874,6 +1883,7 @@
           return;
         }
         if (await selectedFolder.queryPermission({ mode: "read" }) === "granted") {
+          els.status.textContent = "Saved folder authorized. Finding videos in the seven-day window…";
           await queueSavedWeek(selectedFolder);
           return;
         }
@@ -2819,7 +2829,10 @@
       await restoreDiskSession();
       switchingPig = false;
       await restoreRememberedFolder();
-      update();
+      if (!videoQueue.length) {
+        els.loadPresetWeek.disabled = false;
+        setWorklistExpanded(true);
+      }
     })().catch(error => {
       switchingPig = false;
       setAutosaveStatus("Restore error: " + error.message);
