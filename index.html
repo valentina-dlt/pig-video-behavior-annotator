@@ -1803,6 +1803,62 @@
       return true;
     }
 
+    // Cache the discovered FileSystemFileHandles to avoid costly network rescans
+    // after browser reloads and GitHub updates. Annotation records are untouched.
+    const catalogueKey = () => "video-catalogue-pig-" + activePig;
+    async function readVideoCatalogue() {
+      const db = await folderDatabase();
+      return new Promise((resolve, reject) => {
+        const request = db.transaction(FOLDER_STORE_NAME, "readonly")
+          .objectStore(FOLDER_STORE_NAME).get(catalogueKey());
+        request.onsuccess = () => resolve(request.result || null);
+        request.onerror = () => reject(request.error);
+      });
+    }
+    async function storeVideoCatalogue(rootName, items) {
+      const db = await folderDatabase();
+      return new Promise((resolve, reject) => {
+        const transaction = db.transaction(FOLDER_STORE_NAME, "readwrite");
+        transaction.objectStore(FOLDER_STORE_NAME).put({
+          rootName, savedAt: Date.now(), items: items.map(item => ({
+            name: item.name, path: item.path, timestamp: item.timestamp?.getTime(), handle: item.handle
+          }))
+        }, catalogueKey());
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(transaction.error);
+      });
+    }
+    async function restoreCachedVideos(folder) {
+      const catalogue = await readVideoCatalogue();
+      if (!catalogue || !Array.isArray(catalogue.items)) return false;
+      const series = await findSeriesFolder(folder);
+      if (catalogue.rootName !== series.name) return false;
+      const {start, endExclusive} = reviewBounds();
+      const items = catalogue.items.filter(item => {
+        const t = new Date(item.timestamp);
+        return Number.isFinite(t.getTime()) && t >= start && t < endExclusive &&
+          item.handle?.kind === "file";
+      }).map(item => ({...item, timestamp:new Date(item.timestamp)}));
+      if (!items.length) return false;
+      VIDEO_ROOT = "/Volumes/" + series.name + "/";
+      els.commonFolder.value = VIDEO_ROOT;
+      updatePigPaths();
+      videoQueue = deduplicateAndSort(items);
+      const resumeIndex = resumeVideo
+        ? videoQueue.findIndex(item => videoIdentity(item.path || item.name) === resumeVideo.id)
+        : -1;
+      currentQueueIndex = resumeIndex >= 0 ? resumeIndex : 0;
+      renderQueue();
+      buildTracker();
+      els.status.textContent = "Opening video from saved folder catalogue…";
+      await loadQueuedVideo(currentQueueIndex);
+      if (!loadedVideoId) throw Error("Unable to open cached video. Use Connect video folder to refresh the catalogue.");
+      els.loadPresetWeek.textContent = "Refresh video folder";
+      setWorklistExpanded(false);
+      update(videoQueue.length + " videos available for Pig " + activePig + " (saved folder catalogue).");
+      return true;
+    }
+
     async function queueSavedWeek(selectedFolder) {
       const series = await findSeriesFolder(selectedFolder);
       VIDEO_ROOT = "/Volumes/" + series.name + "/";
@@ -1810,10 +1866,16 @@
       updatePigPaths();
       const queued = [];
       const {start: earliest, endExclusive} = reviewBounds();
+      let foldersScanned = 0;
       async function scan(folder, prefix, depth) {
         if (depth > 7) return;
+        foldersScanned++;
+        els.status.textContent = "Scanning folder " + foldersScanned + ": " + prefix +
+          " (" + queued.length + " videos found)";
+        await new Promise(resolve => setTimeout(resolve, 0));
         for await (const [name, handle] of folder.entries()) {
           if (handle.kind === "directory") {
+            if (/^\\d{6}-\\d{6}/.test(name) && !datedFolderOverlapsWeek(name)) continue;
             await scan(handle, prefix + name + "/", depth + 1);
           } else if (/\.mp4$/i.test(name)) {
             const timestamp = parseVideoDate(name);
@@ -1825,6 +1887,8 @@
       }
       await scan(series, "", 0);
       videoQueue = deduplicateAndSort(queued);
+      try { await storeVideoCatalogue(series.name, videoQueue); }
+      catch (error) { console.warn("Could not cache video catalogue", error); }
       const repeatsRemoved = queued.length - videoQueue.length;
       if (!videoQueue.length) throw Error("No MP4 timestamps matched this pig's selected seven-day window.");
       const resumeIndex = resumeVideo
@@ -1881,7 +1945,13 @@
           return;
         }
         if (await selectedFolder.queryPermission({ mode: "read" }) === "granted") {
-          els.status.textContent = "Saved folder authorized. Finding videos in the seven-day window…";
+          els.status.textContent = "Saved folder authorized. Restoring video catalogue…";
+          try {
+            if (await restoreCachedVideos(selectedFolder)) return;
+          } catch (error) {
+            console.warn("Cached video restore failed; scanning source folder", error);
+            els.status.textContent = "Cached catalogue failed: " + error.message + " Scanning folder…";
+          }
           await queueSavedWeek(selectedFolder);
           return;
         }
