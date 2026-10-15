@@ -14,6 +14,7 @@ from urllib.parse import urlsplit, parse_qs
 from datetime import datetime, timezone
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import network_video_stream
 
 PROJECT_DIR = Path(__file__).resolve().parent
 DATA_DIR = PROJECT_DIR / "session_data"
@@ -61,6 +62,9 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urlsplit(self.path)
+        if parsed.path == "/api/network-video":
+            token = parse_qs(parsed.query).get("token", [""])[0]
+            return network_video_stream.serve(self, token)
         if parsed.path == "/api/mount-diagnostics":
             # Read the OS mount table only; never recursively traverse SMB
             # shares or download video data for this report.
@@ -160,6 +164,19 @@ class Handler(SimpleHTTPRequestHandler):
             return self.respond(500, {"error": "Cannot read session.json: " + str(exc)})
 
     def do_POST(self):
+        if self.path == "/api/network-video":
+            origin = self.headers.get("Origin", "")
+            if urlsplit(origin).netloc not in ("127.0.0.1:8765", "localhost:8765"):
+                return self.respond(403, {"error":"Only the local annotator can register recordings"})
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if size <= 0 or size > 4096:
+                    return self.respond(413, {"error":"Invalid video registration request"})
+                request = json.loads(self.rfile.read(size))
+                result = network_video_stream.register(request)
+                return self.respond(200, result)
+            except (ValueError, OSError, TypeError) as exc:
+                return self.respond(404, {"error":str(exc)})
         if self.path == "/api/update":
             origin = self.headers.get("Origin", "")
             if urlsplit(origin).netloc not in ("127.0.0.1:8765", "localhost:8765"):
