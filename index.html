@@ -1362,9 +1362,15 @@
         const request = store.get(FOLDER_HANDLE_KEY);
         request.onsuccess = () => {
           if (request.result) return resolve(request.result);
+          // Preserve the original single-pig folder mount after adding
+          // separate pig workspaces. Pig 28 shares this video library only.
+          if (activePig === "17") {
+            const legacy = store.get("videos-up-to-10-march");
+            legacy.onsuccess = () => resolve(legacy.result || null);
+            legacy.onerror = () => reject(legacy.error);
+            return;
+          }
           if (activePig !== "28") return resolve(null);
-          // Pig 28's recordings use the same root as Pig 17. Reuse the browser's
-          // previously granted directory handle without sharing session state.
           const prior = store.get("video-folder-pig-17");
           prior.onsuccess = () => {
             if (prior.result) return resolve(prior.result);
