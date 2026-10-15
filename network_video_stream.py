@@ -158,14 +158,32 @@ def register(payload):
             "transport": "http-byte-ranges-with-bounded-read-ahead"}
 
 
-def _read_block(path, block_num):
-    with path.open("rb") as source:
-        source.seek(block_num * BLOCK)
-        return source.read(BLOCK)
+def _read_and_cache(entry, block_num, key):
+    global _cache_bytes
+    # Worker fills and immediately caches prefetched blocks; completed
+    # Futures never retain uncapped video data for other clips.
+    try:
+        with entry["path"].open("rb") as source:
+            source.seek(block_num * BLOCK)
+            data = source.read(BLOCK)
+        with _lock:
+            if key not in _cache:
+                _cache[key] = data
+                _cache_bytes += len(data)
+                while _cache_bytes > MAX_CACHE and len(_cache) > 1:
+                    _, older = _cache.popitem(last=False)
+                    _cache_bytes -= len(older)
+            else:
+                _cache.move_to_end(key)
+            _inflight.pop(key, None)
+        return data
+    except Exception:
+        with _lock:
+            _inflight.pop(key, None)
+        raise
 
 
 def _get_block(entry, block_num):
-    global _cache_bytes
     key = (str(entry["path"]), entry["mtime"], block_num)
     with _lock:
         if key in _cache:
@@ -173,37 +191,18 @@ def _get_block(entry, block_num):
             return _cache[key]
         future = _inflight.get(key)
         if future is None:
-            future = POOL.submit(_read_block, entry["path"], block_num)
+            future = POOL.submit(_read_and_cache, entry, block_num, key)
             _inflight[key] = future
-    try:
-        data = future.result(timeout=60)
-    except Exception:
-        with _lock:
-            if _inflight.get(key) is future:
-                del _inflight[key]
-        raise
-    with _lock:
-        if key not in _cache:
-            _cache[key] = data
-            _cache_bytes += len(data)
-            while _cache_bytes > MAX_CACHE and len(_cache) > 1:
-                _, older = _cache.popitem(last=False)
-                _cache_bytes -= len(older)
-        else:
-            data = _cache[key]
-            _cache.move_to_end(key)
-        if _inflight.get(key) is future:
-            del _inflight[key]
-    return data
+    return future.result(timeout=60)
 
 
 def _schedule_readahead(entry, block_num):
     total_blocks = (entry["size"] + BLOCK - 1) // BLOCK
-    for n in range(block_num + 1, min(block_num + 5, total_blocks)):
+    for n in range(block_num + 1, min(block_num + 4, total_blocks)):
         key = (str(entry["path"]), entry["mtime"], n)
         with _lock:
             if key not in _cache and key not in _inflight:
-                _inflight[key] = POOL.submit(_read_block, entry["path"], n)
+                _inflight[key] = POOL.submit(_read_and_cache, entry, n, key)
 
 
 def _overlay_audio(data, absolute_offset, patches):
