@@ -919,6 +919,7 @@
           <div class="status" id="status" role="status" aria-live="polite">Ready.</div>
           <details class="compact-section" open>
             <summary>Playback diagnostics</summary>
+            <button id="testCleanPlayback" type="button" style="margin:4px 0 7px;padding:5px 8px;font-size:12px">Test same video without annotator</button>
             <div id="playbackHealth" class="subtle" style="padding:6px 0;overflow-wrap:anywhere">Waiting for video…</div>
             <div id="playbackDiagnostics" class="subtle" style="max-height:130px;overflow-y:auto;white-space:pre-wrap;font:11px/1.45 monospace">No playback events yet.</div>
           </details>
@@ -2683,6 +2684,65 @@
         " | dropped frames: " + dropped + " | readyState: " + video.readyState +
         " | networkState: " + video.networkState;
     }, 1000);
+
+    // Diagnostic A/B test: same authorized File blob, same timestamp and speed,
+    // but no annotator event handlers or progress timers in the new browser tab.
+    // Does not duplicate videos or change any annotation records.
+    document.getElementById("testCleanPlayback").addEventListener("click", () => {
+      if (!currentVideoUrl || !loadedVideoId || isVideoLoading) {
+        els.status.textContent = "Load a video first; the test uses that same file automatically.";
+        return;
+      }
+      const seconds = els.video.currentTime;
+      const selectedSpeed = els.video.playbackRate;
+      const tab = window.open("about:blank", "_blank");
+      if (!tab) {
+        els.status.textContent = "Chrome blocked the test tab. Allow pop-ups for this local app.";
+        return;
+      }
+      els.video.pause();
+      const doc = tab.document;
+      doc.title = "Video playback isolation test";
+      doc.body.style.cssText = "margin:22px;background:#151515;color:white;font:14px system-ui";
+      const heading = doc.createElement("h2");
+      heading.textContent = "Direct Chrome playback test";
+      doc.body.appendChild(heading);
+      const explanation = doc.createElement("p");
+      explanation.textContent = "This is the same video at the same position, without PiG Annotator timers or controls. If it stutters here, the problem is Chrome, video decoding, or network-file reads rather than the annotator interface.";
+      doc.body.appendChild(explanation);
+      const player = doc.createElement("video");
+      player.controls = true;
+      player.playsInline = true;
+      player.preload = "metadata";
+      player.style.cssText = "width:100%;max-height:75vh;background:black";
+      player.src = currentVideoUrl;
+      doc.body.appendChild(player);
+      const label = doc.createElement("p");
+      label.textContent = "Target speed: " + selectedSpeed + "x. Click Play to compare.";
+      doc.body.appendChild(label);
+      player.addEventListener("loadedmetadata", () => {
+        if (Number.isFinite(seconds) && seconds > 0)
+          player.currentTime = Math.min(seconds, Math.max(0, (player.duration || seconds) - 0.1));
+        try { player.playbackRate = selectedSpeed; }
+        catch (error) { label.textContent = "Chrome rejected " + selectedSpeed + "x: " + error.message; }
+      }, {once:true});
+      player.addEventListener("waiting", () => {
+        label.textContent = "Chrome entered waiting at " + player.currentTime.toFixed(1) + "s, outside the annotator.";
+      });
+      player.addEventListener("playing", () => {
+        label.textContent = "Chrome playing at " + player.playbackRate + "x.";
+      });
+      const controls = doc.createElement("div");
+      for (const speed of [1, 2, 8, 16]) {
+        const button = doc.createElement("button");
+        button.textContent = speed + "x";
+        button.style.cssText = "margin-right:8px;padding:6px 12px";
+        button.addEventListener("click", () => { player.playbackRate = speed; });
+        controls.appendChild(button);
+      }
+      doc.body.appendChild(controls);
+      els.status.textContent = "Direct Chrome test opened with the same video and position. No file selection required.";
+    });
 
     // Video mounting is folder-first. Individual file selection is intentionally disabled.
     els.loadPresetWeek.addEventListener("click", loadPresetWeek);
