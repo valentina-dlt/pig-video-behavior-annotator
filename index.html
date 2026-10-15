@@ -2642,7 +2642,7 @@
     });
     document.getElementById("playPause").addEventListener("click", () => {
       if (els.video.paused) {
-        els.video.play().catch(() => update("Chrome could not start this video."));
+        els.video.play().catch(error => update("Chrome could not start this video: " + error.name + " — " + error.message));
       } else {
         els.video.pause();
       }
@@ -2758,7 +2758,7 @@
         KeyT: () => runBehaviorAction(behaviors[2]),
         KeyR: () => runBehaviorAction(behaviors[3]),
         Space: () => els.video.paused
-          ? els.video.play().catch(() => update("Chrome could not start this video."))
+          ? els.video.play().catch(error => update("Chrome could not start this video: " + error.name + " — " + error.message))
           : els.video.pause(),
         KeyZ: () => {
           state.events.pop();
