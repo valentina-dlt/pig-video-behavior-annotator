@@ -920,6 +920,8 @@
           <details class="compact-section" open>
             <summary>Playback diagnostics</summary>
             <button id="testCleanPlayback" type="button" style="margin:4px 0 7px;padding:5px 8px;font-size:12px">Test same video without annotator</button>
+            <button id="playLocalCopy" type="button" style="margin:4px 0 7px;padding:5px 8px;font-size:12px">Copy current video locally &amp; play</button>
+            <div id="localCopyStatus" class="subtle" role="status" aria-live="polite" style="font-size:11px;overflow-wrap:anywhere"></div>
             <div id="playbackHealth" class="subtle" style="padding:6px 0;overflow-wrap:anywhere">Waiting for video…</div>
             <div id="playbackDiagnostics" class="subtle" style="max-height:130px;overflow-y:auto;white-space:pre-wrap;font:11px/1.45 monospace">No playback events yet.</div>
           </details>
@@ -1977,6 +1979,8 @@
       const item = videoQueue[index];
       if (!item) return;
       const requestId = ++videoLoadRequest;
+      activeLocalCopyName = "";
+      localCopyMessage("");
       isVideoLoading = true;
       document.getElementById("playPause").disabled = true;
       loadedVideoId = "";
@@ -2742,6 +2746,160 @@
       }
       doc.body.appendChild(controls);
       els.status.textContent = "Direct Chrome test opened with the same video and position. No file selection required.";
+    });
+
+    // Isolate SMB read stalls from Chrome decoding by playing an optional,
+    // complete copy held in origin-private disk storage (not JavaScript RAM).
+    // This never modifies the original MP4 or any seizure annotation.
+    let localCopyRunning = false;
+    let activeLocalCopyName = "";
+    const localCopyButton = document.getElementById("playLocalCopy");
+    const localCopyStatus = document.getElementById("localCopyStatus");
+    function localCopyMessage(message) {
+      localCopyStatus.textContent = message;
+    }
+    async function cleanupLocalClips(folder, keepName) {
+      try {
+        for await (const [name] of folder.entries()) {
+          if (name !== keepName && name.startsWith("clip-") && name.endsWith(".mp4")) {
+            await folder.removeEntry(name);
+          }
+        }
+      } catch (error) {
+        console.warn("Could not clean an unused local video copy", error);
+      }
+    }
+    localCopyButton.addEventListener("click", async () => {
+      if (localCopyRunning || isVideoLoading) return;
+      const item = videoQueue[currentQueueIndex];
+      if (!item || !loadedVideoId || !els.video.src) {
+        localCopyMessage("Open a queued video first.");
+        return;
+      }
+      if (activeLocalCopyName) {
+        localCopyMessage("This recording is already playing from a local disk copy.");
+        return;
+      }
+      if (!navigator.storage?.getDirectory) {
+        localCopyMessage("Chrome's local disk storage is unavailable. Use the local app in Chrome.");
+        return;
+      }
+      const originalId = loadedVideoId;
+      const originalIndex = currentQueueIndex;
+      const wasPlaying = !els.video.paused;
+      const originalTime = els.video.currentTime || 0;
+      const originalMaxViewed = state.maxViewed;
+      const originalPosition = currentWatchPosition;
+      let folder = null;
+      let clipName = "";
+      let written = false;
+      let switchingSource = false;
+      localCopyRunning = true;
+      localCopyButton.disabled = true;
+      els.video.pause();
+      try {
+        const source = item.handle ? await item.handle.getFile() : item.file;
+        if (!source) throw Error("Cannot access the currently queued recording.");
+        const estimate = await navigator.storage.estimate();
+        const available = (estimate.quota || 0) - (estimate.usage || 0);
+        if (estimate.quota && available < source.size) {
+          throw Error("Not enough browser disk quota for this " +
+            (source.size / 1048576).toFixed(0) + " MB recording.");
+        }
+        folder = await (await navigator.storage.getDirectory())
+          .getDirectoryHandle("pig-annotator-local-clips", {create:true});
+        // File identity includes the modification stamp; no reliance on a
+        // synthetic /Volumes path when reading the network original.
+        const identity = originalId + "|" + source.size + "|" + source.lastModified;
+        let a = 2166136261, b = 5381;
+        for (let i = 0; i < identity.length; i++) {
+          a = Math.imul(a ^ identity.charCodeAt(i), 16777619);
+          b = Math.imul(b, 33) ^ identity.charCodeAt(i);
+        }
+        clipName = "clip-" + (a >>> 0).toString(16) + "-" + (b >>> 0).toString(16) + ".mp4";
+        const target = await folder.getFileHandle(clipName, {create:true});
+        const writer = await target.createWritable();
+        const reader = source.stream().getReader();
+        let bytes = 0;
+        let lastShownAt = 0;
+        try {
+          while (true) {
+            if (loadedVideoId !== originalId || currentQueueIndex !== originalIndex) {
+              throw Error("The video changed while copying; stopped without switching playback.");
+            }
+            const {done, value} = await reader.read();
+            if (done) break;
+            await writer.write(value);
+            bytes += value.byteLength;
+            const now = performance.now();
+            if (now - lastShownAt > 250) {
+              localCopyMessage("Copying to local disk: " + (bytes / source.size * 100).toFixed(0) +
+                "% (" + (bytes / 1048576).toFixed(0) + " / " +
+                (source.size / 1048576).toFixed(0) + " MB)");
+              lastShownAt = now;
+            }
+          }
+          await writer.close();
+          written = true;
+        } catch (error) {
+          await reader.cancel().catch(() => {});
+          await writer.abort().catch(() => {});
+          throw error;
+        } finally {
+          reader.releaseLock();
+        }
+        const diskFile = await target.getFile();
+        if (diskFile.size !== source.size) throw Error("Local copy was incomplete.");
+        if (loadedVideoId !== originalId || currentQueueIndex !== originalIndex) {
+          throw Error("Video changed during copy; keeping its original playback unchanged.");
+        }
+        localCopyMessage("Local copy complete. Opening at saved timestamp…");
+        switchingSource = true;
+        isVideoLoading = true;
+        await loadVideo({file:diskFile,name:item.name,size:item.size},item.path);
+        const duration = els.video.duration;
+        if (Number.isFinite(duration) && duration > 0) {
+          els.video.currentTime = Math.min(originalTime, Math.max(0, duration - 0.1));
+        } else {
+          els.video.currentTime = originalTime;
+        }
+        state.maxViewed = originalMaxViewed;
+        currentWatchPosition = originalPosition || {id: originalId, seconds:originalTime};
+        activeLocalCopyName = clipName;
+        switchingSource = false;
+        isVideoLoading = false;
+        localCopyMessage("Playing from local disk (" + (diskFile.size / 1048576).toFixed(0) +
+          " MB). The network folder and annotation data are unchanged.");
+        await cleanupLocalClips(folder, clipName);
+        if (wasPlaying) {
+          await els.video.play().catch(error =>
+            localCopyMessage("Local copy ready. Press Play to resume: " + error.message));
+        }
+      } catch (error) {
+        console.error("Local video copy failed",error);
+        localCopyMessage("Local copy failed: " + error.message);
+        // If switching the source failed, restore the network recording at
+        // the same position rather than leaving the annotator without video.
+        if (switchingSource && loadedVideoId === originalId &&
+            currentQueueIndex === originalIndex) {
+          try {
+            await loadVideo(item, item.path);
+            els.video.currentTime = originalTime;
+            state.maxViewed = originalMaxViewed;
+            currentWatchPosition = originalPosition;
+          } catch (restoreError) {
+            console.error("Could not restore original video source",restoreError);
+          }
+        }
+        if (!written && folder && clipName) {
+          await folder.removeEntry(clipName).catch(() => {});
+        }
+      } finally {
+        isVideoLoading = false;
+        localCopyRunning = false;
+        localCopyButton.disabled = false;
+        updatePlayPauseButton();
+      }
     });
 
     // Video mounting is folder-first. Individual file selection is intentionally disabled.
