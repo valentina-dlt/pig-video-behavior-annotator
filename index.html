@@ -2180,23 +2180,49 @@
           filename:item.name, milliseconds:Math.round(performance.now() - fileHandleOpenedAt),
           bytes:item.file.size, lastModified:item.file.lastModified
         });
-        const videoOnly = await videoOnlyPlaybackView(item.file);
+        // Existing Play/Next buttons use the normal network MP4, delivered by
+        // localhost HTTP byte ranges with bounded read-ahead. Only audio
+        // track metadata is hidden from Chrome; no raw recording is changed.
+        let playbackSource = item.file;
+        let streamUrl = null;
+        let delivery = "browser-network-blob-fallback";
+        try {
+          const relative = item.path?.startsWith(VIDEO_ROOT)
+            ? item.path.slice(VIDEO_ROOT.length) : item.name;
+          const folderName = VIDEO_ROOT.split("/").filter(Boolean).pop();
+          const registration = await fetch("/api/network-video", {
+            method:"POST",
+            headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({root:folderName, relative, size:item.file.size})
+          });
+          const response = await registration.json();
+          if (!registration.ok || !response.url || response.bytes !== item.file.size)
+            throw Error(response.error || "Network stream registration failed.");
+          streamUrl = response.url;
+          delivery = response.transport || "network-http-ranges";
+          recordDiagnostic("network-stream-ready", {
+            filename:item.name, transport:delivery,
+            bytes:response.bytes, audioTracksExcluded:response.audioTracksExcluded
+          });
+        } catch (error) {
+          // Legacy browser FileSystemHandle playback remains available if the
+          // Mac's share is not discoverable by the local server.
+          recordDiagnostic("network-stream-unavailable", {
+            filename:item.name, reason:String(error.message || error)
+          });
+          const videoOnly = await videoOnlyPlaybackView(item.file);
+          if (requestId !== videoLoadRequest) return;
+          playbackSource = videoOnly.blob;
+          delivery = "saved-network-file-handle-fallback";
+        }
         if (requestId !== videoLoadRequest) return;
-        recordDiagnostic("audio-track-excluded", {
-          filename:item.name, excludedAudioTracks:videoOnly.audioTracks,
-          retainedVideoTracks:videoOnly.videoTracks,
-          setupMilliseconds:videoOnly.setupMs,
-          virtualBytes:videoOnly.blob.size,
-          originalBytes:item.file.size,
-          originalRecordingUntouched:true
-        });
         const openStartedAt = performance.now();
-        await loadVideo({...item, file:videoOnly.blob}, item.path);
+        await loadVideo({...item,file:playbackSource}, item.path, streamUrl);
         if (requestId !== videoLoadRequest) return;
         recordDiagnostic("video-opened", {
-          filename: item.name, bytes: item.file?.size || 0,
-          milliseconds: Math.round(performance.now() - openStartedAt),
-          source: "network-file-video-only-virtual-mp4"
+          filename:item.name, bytes:item.file?.size || 0,
+          milliseconds:Math.round(performance.now() - openStartedAt),
+          source:delivery
         });
         currentQueueIndex = index;
         loadedVideoId = videoIdentity(item.path || item.name || item.file?.name);
@@ -2219,9 +2245,7 @@
         renderQueue();
         renderTracker(true);
         els.currentVideoLabel.textContent = item.name || item.file.name;
-        update("Loaded " + (item.name || item.file.name) +
-          " for video-only review (" + videoOnly.audioTracks +
-          " audio track(s) excluded; original recording unchanged).");
+        update("Loaded " + (item.name || item.file.name) + " (" + delivery + "; original recording unchanged).");
       } catch (error) {
         if (requestId !== videoLoadRequest) return;
         recordDiagnostic("video-load-error", {
@@ -2339,15 +2363,15 @@
         : `Logged ${kind.toLowerCase()} at ${formatTime(current)}.`);
     }
 
-    function loadVideo(item, pathHint = "") {
+    function loadVideo(item, pathHint = "", streamUrl = null) {
       if (!item) return;
       const file = item.file || item;
       els.video.pause();
       updatePlayPauseButton();
       els.video.removeAttribute("src");
       els.video.load();
-      if (currentVideoUrl) URL.revokeObjectURL(currentVideoUrl);
-      currentVideoUrl = URL.createObjectURL(file);
+      if (currentVideoUrl?.startsWith("blob:")) URL.revokeObjectURL(currentVideoUrl);
+      currentVideoUrl = streamUrl || URL.createObjectURL(file);
       state.videoName = item.name || file.name;
       state.videoSize = item.size || file.size || "";
       state.duration = 0;
