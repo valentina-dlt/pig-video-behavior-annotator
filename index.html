@@ -922,6 +922,8 @@
             <div id="playbackHealth" class="subtle" style="padding:6px 0;overflow-wrap:anywhere">Waiting for video…</div>
             <div id="playbackDiagnostics" class="subtle" style="max-height:130px;overflow-y:auto;white-space:pre-wrap;font:11px/1.45 monospace">No playback events yet.</div>
           </details>
+        </section>
+        <section class="panel">
           <div class="video-progress-summary">
             <div class="row">
               <strong id="finishedVideoSummary">Finished 0 / 0 videos</strong>
@@ -2576,7 +2578,7 @@
       const line = new Date().toLocaleTimeString() + " — " + label;
       playbackMessages.unshift(line);
       if (playbackMessages.length > 9) playbackMessages.length = 9;
-      playbackDiagnostics.textContent = playbackMessages.join("\\n");
+      playbackDiagnostics.textContent = playbackMessages.join("\n");
     }
     for (const name of ["waiting","stalled","suspend","playing","seeking","seeked","error","emptied"]) {
       els.video.addEventListener(name, () => {
