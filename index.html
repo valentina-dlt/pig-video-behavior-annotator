@@ -1189,6 +1189,8 @@
     let videoLoadRequest = 0;
     let isVideoLoading = false;
     let loadedVideoId = "";
+    let resumeVideo = null;
+    let currentWatchPosition = null;
     let trackerRows = [];
     let trackerFinished = {};
     let showFinished = false;
@@ -1817,10 +1819,13 @@
       videoQueue = deduplicateAndSort(queued);
       const repeatsRemoved = queued.length - videoQueue.length;
       if (!videoQueue.length) throw Error("No matching videos found in the connected folder for this pig’s seven-day window. Confirm the network share is mounted and the review end date is correct.");
-      currentQueueIndex = 0;
+      const resumeIndex = resumeVideo
+        ? videoQueue.findIndex(item => videoIdentity(item.path || item.name) === resumeVideo.id)
+        : -1;
+      currentQueueIndex = resumeIndex >= 0 ? resumeIndex : 0;
       renderQueue();
       buildTracker();
-      await loadQueuedVideo(0);
+      await loadQueuedVideo(currentQueueIndex);
       els.loadPresetWeek.textContent = "Folder connected";
       setWorklistExpanded(false);
       update(videoQueue.length + " videos queued for Pig " + activePig +
@@ -2275,6 +2280,8 @@
       videoQueue = [];
       currentQueueIndex = -1;
       loadedVideoId = "";
+      resumeVideo = null;
+      currentWatchPosition = null;
       els.video.pause();
       els.video.removeAttribute("src");
       els.video.load();
@@ -2405,6 +2412,7 @@
         pig: activePig,
         videoRoot: VIDEO_ROOT,
         reviewWeekEnd: els.pigWeekEnd.value,
+        watchPosition: currentWatchPosition,
         state,
         trackerRows: trackerRows.map(row => ({ id: row.id, path: row.path, filename: row.filename, timestamp: row.timestamp?.toISOString() || "" })),
         trackerFinished,
@@ -2428,6 +2436,9 @@
         return;
       }
       Object.assign(state, draft.state || {});
+      resumeVideo = draft.watchPosition && typeof draft.watchPosition.id === "string"
+        ? draft.watchPosition : null;
+      currentWatchPosition = resumeVideo;
       if (draft.videoRoot) VIDEO_ROOT = draft.videoRoot;
       if (draft.reviewWeekEnd) els.pigWeekEnd.value = draft.reviewWeekEnd;
       updatePigPaths();
@@ -2523,6 +2534,9 @@
     els.video.addEventListener("timeupdate", () => {
       state.duration = Number.isFinite(els.video.duration) ? els.video.duration : state.duration;
       state.maxViewed = Math.max(state.maxViewed, els.video.currentTime || 0);
+      if (loadedVideoId && Number.isFinite(els.video.currentTime)) {
+        currentWatchPosition = {id: loadedVideoId, seconds: els.video.currentTime};
+      }
       const progress = state.duration ? Math.min(100, state.maxViewed / state.duration * 100) : 0;
       els.minutesDone.textContent = Math.floor(state.maxViewed / 60);
       els.clipProgress.textContent = Math.round(progress) + "%";
