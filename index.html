@@ -1895,6 +1895,7 @@
       if (!item) return;
       const requestId = ++videoLoadRequest;
       isVideoLoading = true;
+      document.getElementById("playPause").disabled = true;
       loadedVideoId = "";
       document.getElementById("markCurrentFinished").disabled = true;
       els.currentVideoLabel.textContent = `Loading ${item.name || "video"}...`;
@@ -1917,6 +1918,7 @@
       } finally {
         if (requestId === videoLoadRequest) {
           isVideoLoading = false;
+          document.getElementById("playPause").disabled = !loadedVideoId;
           document.getElementById("markCurrentFinished").disabled = !loadedVideoId;
         }
       }
@@ -2025,7 +2027,8 @@
     function loadVideo(item, pathHint = "") {
       if (!item) return;
       const file = item.file || item;
-      els.video.pause();
+      // Switching clips intentionally cancels pending play requests.
+      if (!els.video.paused) els.video.pause();
       updatePlayPauseButton();
       els.video.removeAttribute("src");
       if (currentVideoUrl) URL.revokeObjectURL(currentVideoUrl);
@@ -2641,8 +2644,8 @@
       update(removed ? "Undid last event." : "No events to undo.");
     });
     document.getElementById("playPause").addEventListener("click", () => {
-      if (els.video.paused) {
-        els.video.play().catch(error => update("Chrome could not start this video: " + error.name + " — " + error.message));
+      if (els.video.paused && !isVideoLoading && loadedVideoId) {
+        els.video.play().catch(error => { if (error.name !== "AbortError") update("Chrome could not start this video: " + error.name + " — " + error.message); });
       } else {
         els.video.pause();
       }
@@ -2758,7 +2761,7 @@
         KeyT: () => runBehaviorAction(behaviors[2]),
         KeyR: () => runBehaviorAction(behaviors[3]),
         Space: () => els.video.paused
-          ? els.video.play().catch(error => update("Chrome could not start this video: " + error.name + " — " + error.message))
+          ? (!isVideoLoading && loadedVideoId ? els.video.play().catch(error => { if (error.name !== "AbortError") update("Chrome could not start this video: " + error.name + " — " + error.message); }) : null)
           : els.video.pause(),
         KeyZ: () => {
           state.events.pop();
