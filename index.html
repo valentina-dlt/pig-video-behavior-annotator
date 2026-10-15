@@ -2049,12 +2049,10 @@
         };
         els.video.addEventListener("loadedmetadata", onLoaded);
         els.video.addEventListener("error", onError);
-        // Initialise network videos at native 1x. Let Chrome parse metadata before
-        // raising the playback rate; an old high-speed preference can block loading.
-        preferredPlaybackRate = 1;
+        // Decode metadata at 1x, but preserve the user's chosen speed.
+        // The loadedmetadata handler restores that same speed for every video.
         els.video.defaultPlaybackRate = 1;
         els.video.playbackRate = 1;
-        localStorage.setItem("pigVideoPlaybackRate", "1");
         els.video.src = currentVideoUrl;
         applyAudioSettings();
         applyPlaybackZoom();
