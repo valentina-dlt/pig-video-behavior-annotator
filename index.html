@@ -2028,7 +2028,6 @@
       els.video.pause();
       updatePlayPauseButton();
       els.video.removeAttribute("src");
-      els.video.load();
       if (currentVideoUrl) URL.revokeObjectURL(currentVideoUrl);
       currentVideoUrl = URL.createObjectURL(file);
       state.videoName = item.name || file.name;
@@ -2532,12 +2531,12 @@
       applyAudioSettings();
       applyPlaybackZoom();
       updatePlayPauseButton();
-      update(`Video loaded at ${preferredPlaybackRate}x.`);
+      if (!isVideoLoading) update(`Video loaded at ${preferredPlaybackRate}x.`);
     });
     els.video.addEventListener("play", updatePlayPauseButton);
     els.video.addEventListener("pause", () => {
       updatePlayPauseButton();
-      if (loadedVideoId && Number.isFinite(els.video.currentTime)) {
+      if (!isVideoLoading && loadedVideoId && Number.isFinite(els.video.currentTime)) {
         currentWatchPosition = {id: loadedVideoId, seconds: els.video.currentTime};
         localStorage.setItem("pigWatchPosition-" + activePig, JSON.stringify(currentWatchPosition));
         saveDraft(true);
@@ -2546,6 +2545,7 @@
     // Playback must not rebuild the entire annotations table or FFmpeg command
     // several times per second. Those are refreshed by normal annotation edits.
     els.video.addEventListener("timeupdate", () => {
+      if (isVideoLoading) return;
       state.duration = Number.isFinite(els.video.duration) ? els.video.duration : state.duration;
       state.maxViewed = Math.max(state.maxViewed, els.video.currentTime || 0);
       if (loadedVideoId && Number.isFinite(els.video.currentTime)) {
