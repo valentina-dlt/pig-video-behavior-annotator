@@ -1875,7 +1875,7 @@
         await new Promise(resolve => setTimeout(resolve, 0));
         for await (const [name, handle] of folder.entries()) {
           if (handle.kind === "directory") {
-            if (/^\\d{6}-\\d{6}/.test(name) && !datedFolderOverlapsWeek(name)) continue;
+            if (/^\d{6}-\d{6}/.test(name) && !datedFolderOverlapsWeek(name)) continue;
             await scan(handle, prefix + name + "/", depth + 1);
           } else if (/\.mp4$/i.test(name)) {
             const timestamp = parseVideoDate(name);
