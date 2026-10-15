@@ -1868,7 +1868,11 @@
     async function restoreRememberedFolder() {
       try {
         const selectedFolder = await savedFolderHandle();
-        if (!selectedFolder) return;
+        if (!selectedFolder) {
+          els.loadPresetWeek.textContent = "Connect video folder";
+          update("No previously authorized video folder found. Connect the parent video folder once; individual video selection is not required.");
+          return;
+        }
         if (await selectedFolder.queryPermission({ mode: "read" }) === "granted") {
           await queueSavedWeek(selectedFolder);
           return;
@@ -1907,6 +1911,22 @@
         if (requestId !== videoLoadRequest) return;
         currentQueueIndex = index;
         loadedVideoId = videoIdentity(item.path || item.name || item.file?.name);
+        if (resumeVideo && resumeVideo.id === loadedVideoId) {
+          const seconds = Number(resumeVideo.seconds);
+          if (Number.isFinite(seconds) && seconds > 0) {
+            const duration = els.video.duration;
+            try {
+              els.video.currentTime = Number.isFinite(duration)
+                ? Math.min(seconds, Math.max(0, duration - 0.1)) : seconds;
+              currentWatchPosition = {id: loadedVideoId, seconds: els.video.currentTime};
+            } catch (error) {
+              console.warn("Could not restore video position", error);
+            }
+          }
+        } else {
+          currentWatchPosition = {id: loadedVideoId, seconds: 0};
+        }
+        resumeVideo = null;
         renderQueue();
         renderTracker(true);
         els.currentVideoLabel.textContent = item.name || item.file.name;
@@ -2484,7 +2504,7 @@
       els.description.value = draft.pending?.description || "";
       els.clipFilename.value = draft.pending?.clipFilename || "";
       const savedAt = draft.savedAt ? new Date(draft.savedAt).toLocaleString() : "an earlier session";
-      update(`${isAutoRestore ? "Autosaved draft restored" : "Loaded saved annotations"} from ${savedAt}. Re-select the video file to continue playback.`);
+      update(`${isAutoRestore ? "Autosaved draft restored" : "Loaded saved annotations"} from ${savedAt}. Reconnecting the saved video folder automatically…`);
       renderTracker();
     }
 
