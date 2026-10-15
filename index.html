@@ -1194,6 +1194,7 @@
     let currentWatchPosition = null;
     let lastPositionDiskSaveAt = 0;
     let lastPositionLocalSaveAt = 0;
+    let lastPlaybackUiAt = 0;
     let trackerRows = [];
     let trackerFinished = {};
     let showFinished = false;
@@ -2322,6 +2323,7 @@
       currentWatchPosition = null;
       lastPositionDiskSaveAt = 0;
       lastPositionLocalSaveAt = 0;
+      lastPlaybackUiAt = 0;
       els.video.pause();
       els.video.removeAttribute("src");
       els.video.load();
@@ -2588,6 +2590,10 @@
       if (loadedVideoId && Number.isFinite(els.video.currentTime)) {
         currentWatchPosition = {id: loadedVideoId, seconds: els.video.currentTime};
       }
+      const now = Date.now();
+      // Time updates can arrive many times per second. Limit DOM writes.
+      if (now - lastPlaybackUiAt < 500) return;
+      lastPlaybackUiAt = now;
       const progress = state.duration ? Math.min(100, state.maxViewed / state.duration * 100) : 0;
       els.minutesDone.textContent = Math.floor(state.maxViewed / 60);
       els.clipProgress.textContent = Math.round(progress) + "%";
@@ -2600,15 +2606,12 @@
       els.videoScrubber.value = String(Math.min(els.video.currentTime || 0, state.duration || 0));
       // Keep playback responsive: checkpoint the tiny position record locally,
       // and save the complete research session only occasionally.
-      const now = Date.now();
-      if (currentWatchPosition && now - lastPositionLocalSaveAt >= 1500) {
+      if (currentWatchPosition && now - lastPositionLocalSaveAt >= 5000) {
         localStorage.setItem("pigWatchPosition-" + activePig, JSON.stringify(currentWatchPosition));
         lastPositionLocalSaveAt = now;
       }
-      if (now - lastPositionDiskSaveAt >= 30000) {
-        lastPositionDiskSaveAt = now;
-        saveDraft(true);
-      }
+      // No full session/CSV disk writes while simply watching a video.
+      // Annotation edits, pauses, and explicit saves still persist normally.
     });
     els.video.addEventListener("ratechange", () => {
       // The temporary 1x during media loading must not replace the saved speed.
