@@ -1,0 +1,272 @@
+"""Loopback-only, read-only MP4 byte-range relay for network-mounted recordings.
+
+Chrome reads fixed-size HTTP ranges backed by a small read-ahead RAM cache.
+Only the 4-byte type field of audio trak metadata is overlaid in responses.
+Source recordings are exclusively opened 'rb' and never modified or copied.
+"""
+from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from threading import Lock
+import os
+import re
+import secrets
+import struct
+import time
+
+BLOCK = 4 * 1024 * 1024
+MAX_CACHE = 96 * 1024 * 1024
+MAX_RESPONSE = 16 * 1024 * 1024
+POOL = ThreadPoolExecutor(max_workers=3, thread_name_prefix="pig-media-read")
+_lock = Lock()
+_cache = OrderedDict()
+_inflight = {}
+_cache_bytes = 0
+_tokens = {}
+
+SERIES = "Pens 1-12- Litter 2 and 3- Jan 23 onwards"
+LIBRARY_PATH = (
+    "INCR-SFARI_behaviour", "Projects", "CDKL5_Pigs", "Pigs",
+    "Pig Videos", "Videos up to 10th March",
+    "Pens 1-12, 13-24 up to 10 March"
+)
+
+
+def _boxes(buffer, start, stop):
+    pos = start
+    while pos + 8 <= stop:
+        size, typ = struct.unpack_from(">I4s", buffer, pos)
+        header = 8
+        if size == 1:
+            if pos + 16 > stop:
+                raise ValueError("Truncated extended MP4 box")
+            size = struct.unpack_from(">Q", buffer, pos + 8)[0]
+            header = 16
+        elif size == 0:
+            size = stop - pos
+        if size < header or pos + size > stop:
+            raise ValueError("Invalid MP4 box layout")
+        yield (typ, pos, pos + header, pos + size)
+        pos += size
+    if pos != stop:
+        raise ValueError("Partial MP4 box")
+
+
+def _audio_type_offsets(path):
+    with path.open("rb") as source:
+        file_size = os.fstat(source.fileno()).st_size
+        cursor = 0
+        movie = None
+        for _ in range(2000):
+            if cursor >= file_size:
+                break
+            source.seek(cursor)
+            header = source.read(16)
+            if len(header) < 8:
+                break
+            size, typ = struct.unpack_from(">I4s", header)
+            if size == 1:
+                if len(header) < 16:
+                    break
+                size = struct.unpack_from(">Q", header, 8)[0]
+            elif size == 0:
+                size = file_size - cursor
+            if size < 8 or cursor + size > file_size:
+                raise ValueError("Invalid MP4 top-level metadata")
+            if typ == b"moov":
+                if size > 64 * 1024 * 1024:
+                    raise ValueError("MP4 movie metadata too large")
+                source.seek(cursor)
+                movie = source.read(size)
+                if len(movie) != size:
+                    raise ValueError("Incomplete MP4 movie metadata")
+                break
+            cursor += size
+        if movie is None:
+            raise ValueError("MP4 movie metadata missing")
+    patches = []
+    video_tracks = 0
+    for typ, start, data, end in _boxes(movie, 8, len(movie)):
+        if typ != b"trak":
+            continue
+        for mid_typ, _, mid_data, mid_end in _boxes(movie, data, end):
+            if mid_typ != b"mdia":
+                continue
+            for sub_typ, _, sub_data, sub_end in _boxes(movie, mid_data, mid_end):
+                if sub_typ != b"hdlr" or sub_data + 12 > sub_end:
+                    continue
+                kind = movie[sub_data + 8:sub_data + 12]
+                if kind == b"vide":
+                    video_tracks += 1
+                elif kind == b"soun":
+                    patches.append(cursor + start + 4)
+    if video_tracks < 1:
+        raise ValueError("No video track found in MP4")
+    return tuple(patches)
+
+
+def _find_source(root_name, relative, expected_size):
+    if root_name != SERIES:
+        raise FileNotFoundError("No verified server mount mapping for this recording")
+    if not isinstance(relative, str) or not relative or "\x00" in relative:
+        raise ValueError("Invalid relative path")
+    pieces = Path(relative).parts
+    if (relative.startswith("/") or len(pieces) > 9 or
+            any(part in ("..", ".", "") for part in pieces) or
+            not relative.lower().endswith(".mp4")):
+        raise ValueError("Video path must be an MP4 within the selected directory")
+    if not isinstance(expected_size, int) or expected_size <= 0:
+        raise ValueError("Expected video size is required")
+    volumes = Path("/Volumes")
+    if not volumes.is_dir():
+        raise FileNotFoundError("No macOS /Volumes directory")
+    for mount in volumes.iterdir():
+        for prefix in (LIBRARY_PATH, ()):
+            root = mount.joinpath(*prefix, root_name)
+            path = root.joinpath(*pieces)
+            try:
+                if not path.is_file() or path.stat().st_size != expected_size:
+                    continue
+                canonical_root = root.resolve(strict=True)
+                canonical_path = path.resolve(strict=True)
+                canonical_path.relative_to(canonical_root)
+                return canonical_path
+            except (OSError, ValueError):
+                continue
+    raise FileNotFoundError("Matching video not found under a verified mounted share")
+
+
+def register(payload):
+    path = _find_source(payload.get("root"), payload.get("relative"),
+                        payload.get("size"))
+    stamp = path.stat()
+    patches = _audio_type_offsets(path)
+    token = secrets.token_urlsafe(24)
+    with _lock:
+        # Keep only recent registrations. No annotation/session data here.
+        now = time.monotonic()
+        expired = [key for key, entry in _tokens.items()
+                   if now - entry["created"] > 7200]
+        for key in expired:
+            _tokens.pop(key, None)
+        _tokens[token] = {
+            "path": path, "size": stamp.st_size,
+            "mtime": stamp.st_mtime_ns, "patches": patches, "created": now
+        }
+    return {"url": "/api/network-video?token=" + token,
+            "audioTracksExcluded": len(patches), "bytes": stamp.st_size,
+            "transport": "http-byte-ranges-with-bounded-read-ahead"}
+
+
+def _read_block(path, block_num):
+    with path.open("rb") as source:
+        source.seek(block_num * BLOCK)
+        return source.read(BLOCK)
+
+
+def _get_block(entry, block_num):
+    global _cache_bytes
+    key = (str(entry["path"]), entry["mtime"], block_num)
+    with _lock:
+        if key in _cache:
+            _cache.move_to_end(key)
+            return _cache[key]
+        future = _inflight.get(key)
+        if future is None:
+            future = POOL.submit(_read_block, entry["path"], block_num)
+            _inflight[key] = future
+    try:
+        data = future.result(timeout=60)
+    except Exception:
+        with _lock:
+            if _inflight.get(key) is future:
+                del _inflight[key]
+        raise
+    with _lock:
+        if key not in _cache:
+            _cache[key] = data
+            _cache_bytes += len(data)
+            while _cache_bytes > MAX_CACHE and len(_cache) > 1:
+                _, older = _cache.popitem(last=False)
+                _cache_bytes -= len(older)
+        else:
+            data = _cache[key]
+            _cache.move_to_end(key)
+        if _inflight.get(key) is future:
+            del _inflight[key]
+    return data
+
+
+def _schedule_readahead(entry, block_num):
+    total_blocks = (entry["size"] + BLOCK - 1) // BLOCK
+    for n in range(block_num + 1, min(block_num + 5, total_blocks)):
+        key = (str(entry["path"]), entry["mtime"], n)
+        with _lock:
+            if key not in _cache and key not in _inflight:
+                _inflight[key] = POOL.submit(_read_block, entry["path"], n)
+
+
+def _overlay_audio(data, absolute_offset, patches):
+    for position in patches:
+        begin = max(position, absolute_offset)
+        end = min(position + 4, absolute_offset + len(data))
+        if begin < end:
+            if isinstance(data, bytes):
+                data = bytearray(data)
+            data[begin - absolute_offset:end - absolute_offset] = (
+                b"free"[begin - position:end - position]
+            )
+    return data
+
+
+def serve(handler, token):
+    with _lock:
+        entry = _tokens.get(token)
+    if entry is None or time.monotonic() - entry["created"] > 7200:
+        handler.send_error(404, "Expired video stream")
+        return
+    size = entry["size"]
+    header = handler.headers.get("Range", "")
+    match = re.fullmatch(r"bytes=(\d+)-(\d*)", header)
+    if header and not match:
+        handler.send_error(416, "Unsupported byte range")
+        return
+    if match:
+        start = int(match.group(1))
+        requested_end = int(match.group(2)) if match.group(2) else size - 1
+        if start >= size or requested_end < start:
+            handler.send_response(416)
+            handler.send_header("Content-Range", "bytes */" + str(size))
+            handler.end_headers()
+            return
+        end = min(size - 1, requested_end, start + MAX_RESPONSE - 1)
+        code = 206
+    else:
+        start, end, code = 0, size - 1, 200
+    handler.send_response(code)
+    handler.send_header("Content-Type", "video/mp4")
+    handler.send_header("Accept-Ranges", "bytes")
+    handler.send_header("Cache-Control", "no-store")
+    handler.send_header("X-Content-Type-Options", "nosniff")
+    handler.send_header("Content-Length", str(end - start + 1))
+    if code == 206:
+        handler.send_header("Content-Range", "bytes %d-%d/%d" % (start, end, size))
+    handler.end_headers()
+    cursor = start
+    try:
+        while cursor <= end:
+            block_num = cursor // BLOCK
+            data = _get_block(entry, block_num)
+            _schedule_readahead(entry, block_num)
+            offset = cursor % BLOCK
+            chunk = data[offset:offset + min(end - cursor + 1, BLOCK - offset)]
+            if not chunk:
+                raise OSError("Network video ended before expected length")
+            chunk = _overlay_audio(chunk, cursor, entry["patches"])
+            handler.wfile.write(chunk)
+            cursor += len(chunk)
+    except (BrokenPipeError, ConnectionResetError):
+        # Chrome cancels a range request when seeking: normal behavior.
+        return
+    except (OSError, TimeoutError) as error:
+        print("Network video stream failed:", str(error), flush=True)
