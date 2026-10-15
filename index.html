@@ -1191,6 +1191,8 @@
     let loadedVideoId = "";
     let resumeVideo = null;
     let currentWatchPosition = null;
+    let lastPositionDiskSaveAt = 0;
+    let lastPositionLocalSaveAt = 0;
     let trackerRows = [];
     let trackerFinished = {};
     let showFinished = false;
@@ -2282,6 +2284,8 @@
       loadedVideoId = "";
       resumeVideo = null;
       currentWatchPosition = null;
+      lastPositionDiskSaveAt = 0;
+      lastPositionLocalSaveAt = 0;
       els.video.pause();
       els.video.removeAttribute("src");
       els.video.load();
@@ -2436,8 +2440,11 @@
         return;
       }
       Object.assign(state, draft.state || {});
-      resumeVideo = draft.watchPosition && typeof draft.watchPosition.id === "string"
-        ? draft.watchPosition : null;
+      let checkpoint = null;
+      try { checkpoint = JSON.parse(localStorage.getItem("pigWatchPosition-" + activePig) || "null"); } catch (_) {}
+      resumeVideo = checkpoint && typeof checkpoint.id === "string"
+        ? checkpoint : draft.watchPosition && typeof draft.watchPosition.id === "string"
+          ? draft.watchPosition : null;
       currentWatchPosition = resumeVideo;
       if (draft.videoRoot) VIDEO_ROOT = draft.videoRoot;
       if (draft.reviewWeekEnd) els.pigWeekEnd.value = draft.reviewWeekEnd;
@@ -2528,7 +2535,14 @@
       update(`Video loaded at ${preferredPlaybackRate}x.`);
     });
     els.video.addEventListener("play", updatePlayPauseButton);
-    els.video.addEventListener("pause", updatePlayPauseButton);
+    els.video.addEventListener("pause", () => {
+      updatePlayPauseButton();
+      if (loadedVideoId && Number.isFinite(els.video.currentTime)) {
+        currentWatchPosition = {id: loadedVideoId, seconds: els.video.currentTime};
+        localStorage.setItem("pigWatchPosition-" + activePig, JSON.stringify(currentWatchPosition));
+        saveDraft(true);
+      }
+    });
     // Playback must not rebuild the entire annotations table or FFmpeg command
     // several times per second. Those are refreshed by normal annotation edits.
     els.video.addEventListener("timeupdate", () => {
@@ -2547,7 +2561,17 @@
         formatTime(els.video.currentTime) + " / " + formatTime(state.duration);
       els.videoScrubber.max = Number.isFinite(state.duration) ? String(state.duration) : "0";
       els.videoScrubber.value = String(Math.min(els.video.currentTime || 0, state.duration || 0));
-      saveDraft(false);
+      // Keep playback responsive: checkpoint the tiny position record locally,
+      // and save the complete research session only occasionally.
+      const now = Date.now();
+      if (currentWatchPosition && now - lastPositionLocalSaveAt >= 1500) {
+        localStorage.setItem("pigWatchPosition-" + activePig, JSON.stringify(currentWatchPosition));
+        lastPositionLocalSaveAt = now;
+      }
+      if (now - lastPositionDiskSaveAt >= 30000) {
+        lastPositionDiskSaveAt = now;
+        saveDraft(true);
+      }
     });
     els.video.addEventListener("ratechange", () => {
       preferredPlaybackRate = els.video.playbackRate;
