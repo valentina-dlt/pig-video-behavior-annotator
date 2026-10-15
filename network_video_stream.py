@@ -23,6 +23,8 @@ _cache = OrderedDict()
 _inflight = {}
 _cache_bytes = 0
 _tokens = {}
+_verified_roots = {}
+
 
 SERIES = "Pens 1-12- Litter 2 and 3- Jan 23 onwards"
 LIBRARY_PATH = (
@@ -117,24 +119,41 @@ def _find_source(root_name, relative, expected_size):
         raise ValueError("Video path must be an MP4 within the selected directory")
     if not isinstance(expected_size, int) or expected_size <= 0:
         raise ValueError("Expected video size is required")
+
+    def validated(root):
+        path = root.joinpath(*pieces)
+        try:
+            if not path.is_file() or path.stat().st_size != expected_size:
+                return None
+            canonical_root = root.resolve(strict=True)
+            canonical_path = path.resolve(strict=True)
+            canonical_path.relative_to(canonical_root)
+            return canonical_path
+        except (OSError, ValueError):
+            return None
+
+    known = _verified_roots.get(root_name)
+    if known is not None:
+        resolved = validated(known)
+        if resolved is not None:
+            return resolved
+        _verified_roots.pop(root_name, None)
+
     volumes = Path("/Volumes")
     if not volumes.is_dir():
         raise FileNotFoundError("No macOS /Volumes directory")
     for mount in volumes.iterdir():
-        for prefix in (LIBRARY_PATH, ()):
-            root = mount.joinpath(*prefix, root_name)
-            path = root.joinpath(*pieces)
-            try:
-                if not path.is_file() or path.stat().st_size != expected_size:
-                    continue
-                canonical_root = root.resolve(strict=True)
-                canonical_path = path.resolve(strict=True)
-                canonical_path.relative_to(canonical_root)
-                return canonical_path
-            except (OSError, ValueError):
+        # SMB shares may expose the project hierarchy at different levels.
+        # Try known anchored suffixes, never recursively walk the whole mount.
+        for skip in range(len(LIBRARY_PATH) + 1):
+            root = mount.joinpath(*LIBRARY_PATH[skip:], root_name)
+            if not root.is_dir():
                 continue
+            resolved = validated(root)
+            if resolved is not None:
+                _verified_roots[root_name] = root
+                return resolved
     raise FileNotFoundError("Matching video not found under a verified mounted share")
-
 
 def register(payload):
     path = _find_source(payload.get("root"), payload.get("relative"),
