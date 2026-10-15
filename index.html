@@ -2518,7 +2518,23 @@
     });
     els.video.addEventListener("play", updatePlayPauseButton);
     els.video.addEventListener("pause", updatePlayPauseButton);
-    els.video.addEventListener("timeupdate", () => update());
+    // Playback must not rebuild the entire annotations table or FFmpeg command
+    // several times per second. Those are refreshed by normal annotation edits.
+    els.video.addEventListener("timeupdate", () => {
+      state.duration = Number.isFinite(els.video.duration) ? els.video.duration : state.duration;
+      state.maxViewed = Math.max(state.maxViewed, els.video.currentTime || 0);
+      const progress = state.duration ? Math.min(100, state.maxViewed / state.duration * 100) : 0;
+      els.minutesDone.textContent = Math.floor(state.maxViewed / 60);
+      els.clipProgress.textContent = Math.round(progress) + "%";
+      els.timeReadout.textContent =
+        formatTime(els.video.currentTime) + " / " + formatTime(state.duration) +
+        " at " + els.video.playbackRate.toFixed(2) + "x";
+      els.scrubberTime.textContent =
+        formatTime(els.video.currentTime) + " / " + formatTime(state.duration);
+      els.videoScrubber.max = Number.isFinite(state.duration) ? String(state.duration) : "0";
+      els.videoScrubber.value = String(Math.min(els.video.currentTime || 0, state.duration || 0));
+      saveDraft(false);
+    });
     els.video.addEventListener("ratechange", () => {
       preferredPlaybackRate = els.video.playbackRate;
       localStorage.setItem("pigVideoPlaybackRate", String(preferredPlaybackRate));
