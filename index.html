@@ -2059,8 +2059,7 @@
       }
       els.loadPresetWeek.textContent = "Refresh network videos";
       setWorklistExpanded(false);
-      update(videoQueue.length + " videos reconnected automatically for Pig " +
-        activePig + " (" + source + " at " + rootStatus.mount + ").");
+      update("Pig " + activePig + " · " + videoQueue.length + " videos ready");
       return true;
     }
 
