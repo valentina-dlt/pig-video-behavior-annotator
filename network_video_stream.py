@@ -108,28 +108,60 @@ def _audio_type_offsets(path):
 
 
 def locate_series_root(root_name=SERIES):
-    """Resolve the current macOS SMB mount; never rely on a stale Chrome handle."""
+    """Find the research library within a live macOS SMB mount.
+
+    The university DataStore mount may contain department subfolders such as
+    /Volumes/cmvm/cmvm/. Inspect at most one subdirectory beneath each mounted
+    volume, then test only known library suffixes. No recursive volume scan.
+    """
     if root_name != SERIES:
         raise FileNotFoundError("Automatic mounting is configured for this pig-video series only.")
-    root = _verified_roots.get(root_name)
-    if root is not None and root.is_dir():
-        return root
+
+    def is_usable(root):
+        try:
+            if not root.is_dir():
+                return False
+            # Checking a dated MP4 folder avoids accepting an unrelated
+            # directory with the same name on another volume.
+            with os.scandir(root) as entries:
+                return any(entry.is_dir(follow_symlinks=False) and
+                           (re.match(r"^\d{6}-\d{6}", entry.name) or
+                            entry.name.startswith("2303"))
+                           for entry in entries)
+        except OSError:
+            return False
+
+    previous = _verified_roots.get(root_name)
+    if previous is not None and is_usable(previous):
+        return previous
     _verified_roots.pop(root_name, None)
+
     volumes = Path("/Volumes")
     if not volumes.is_dir():
         raise FileNotFoundError("macOS /Volumes is not available")
-    for mount in volumes.iterdir():
-        if not mount.is_dir():
-            continue
-        for skip in range(len(LIBRARY_PATH) + 1):
-            candidate = mount.joinpath(*LIBRARY_PATH[skip:], root_name)
-            if candidate.is_dir():
-                _verified_roots[root_name] = candidate
-                return candidate
-    raise FileNotFoundError(
-        "University video share is not mounted at a recognized location under /Volumes."
-    )
 
+    for mount in volumes.iterdir():
+        try:
+            if not mount.is_dir():
+                continue
+            mounts = [mount]
+            # DataStore is often exposed under /Volumes/cmvm/cmvm,
+            # /Volumes/cmvm/scs, etc. Only inspect the first level.
+            with os.scandir(mount) as entries:
+                mounts.extend(Path(entry.path) for entry in entries
+                              if entry.is_dir(follow_symlinks=False))
+            for base in mounts:
+                for skip in range(len(LIBRARY_PATH) + 1):
+                    candidate = base.joinpath(*LIBRARY_PATH[skip:], root_name)
+                    if is_usable(candidate):
+                        _verified_roots[root_name] = candidate
+                        return candidate
+        except OSError:
+            continue
+    raise FileNotFoundError(
+        "The university SMB share is mounted, but the PiG video library "
+        "was not found in its expected research directory."
+    )
 
 def discover_catalogue(root_name, start_date, end_date):
     """Scan only this series and matching video dates, without reading MP4 bytes."""
