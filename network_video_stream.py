@@ -107,6 +107,77 @@ def _audio_type_offsets(path):
     return tuple(patches)
 
 
+def locate_series_root(root_name=SERIES):
+    """Resolve the current macOS SMB mount; never rely on a stale Chrome handle."""
+    if root_name != SERIES:
+        raise FileNotFoundError("Automatic mounting is configured for this pig-video series only.")
+    root = _verified_roots.get(root_name)
+    if root is not None and root.is_dir():
+        return root
+    _verified_roots.pop(root_name, None)
+    volumes = Path("/Volumes")
+    if not volumes.is_dir():
+        raise FileNotFoundError("macOS /Volumes is not available")
+    for mount in volumes.iterdir():
+        if not mount.is_dir():
+            continue
+        for skip in range(len(LIBRARY_PATH) + 1):
+            candidate = mount.joinpath(*LIBRARY_PATH[skip:], root_name)
+            if candidate.is_dir():
+                _verified_roots[root_name] = candidate
+                return candidate
+    raise FileNotFoundError(
+        "University video share is not mounted at a recognized location under /Volumes."
+    )
+
+
+def discover_catalogue(root_name, start_date, end_date):
+    """Scan only this series and matching video dates, without reading MP4 bytes."""
+    from datetime import date, datetime
+    start = date.fromisoformat(start_date)
+    end = date.fromisoformat(end_date)
+    if (end - start).days not in range(1, 15):
+        raise ValueError("Review interval must be between 1 and 14 days")
+    root = locate_series_root(root_name)
+    found = []
+    scanned = 0
+    def visit(folder, parts, depth):
+        nonlocal scanned
+        if depth > 7:
+            return
+        scanned += 1
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                if entry.is_dir(follow_symlinks=False):
+                    matched = re.match(r"^(\d{6})-(\d{6})", entry.name)
+                    if matched:
+                        begin = datetime.strptime(matched.group(1), "%y%m%d").date()
+                        finish = datetime.strptime(matched.group(2), "%y%m%d").date()
+                        if finish < start or begin >= end:
+                            continue
+                    visit(entry.path, parts + [entry.name], depth + 1)
+                elif entry.is_file(follow_symlinks=False) and entry.name.lower().endswith(".mp4"):
+                    match = re.search(
+                        r"(\d{4})-(\d{2})-(\d{2})[ T](\d{2})-(\d{2})-(\d{2})",
+                        entry.name
+                    )
+                    if not match:
+                        continue
+                    try:
+                        date_only = date(*map(int, match.groups()[:3]))
+                    except ValueError:
+                        continue
+                    if start <= date_only < end:
+                        found.append({
+                            "name": entry.name, "relative": "/".join(parts + [entry.name]),
+                            "timestamp": "-".join(match.groups()[:3]) + "T" +
+                                         ":".join(match.groups()[3:])
+                        })
+    visit(root, [], 0)
+    return {"root": root_name, "mount": str(root), "items": found,
+            "foldersScanned": scanned}
+
+
 def _find_source(root_name, relative, expected_size):
     if root_name != SERIES:
         raise FileNotFoundError("No verified server mount mapping for this recording")
@@ -117,13 +188,14 @@ def _find_source(root_name, relative, expected_size):
             any(part in ("..", ".", "") for part in pieces) or
             not relative.lower().endswith(".mp4")):
         raise ValueError("Video path must be an MP4 within the selected directory")
-    if not isinstance(expected_size, int) or expected_size <= 0:
-        raise ValueError("Expected video size is required")
+    if expected_size is not None and (not isinstance(expected_size, int) or expected_size <= 0):
+        raise ValueError("Expected video size must be positive when provided")
 
     def validated(root):
         path = root.joinpath(*pieces)
         try:
-            if not path.is_file() or path.stat().st_size != expected_size:
+            if not path.is_file() or (expected_size is not None and
+                                      path.stat().st_size != expected_size):
                 return None
             canonical_root = root.resolve(strict=True)
             canonical_path = path.resolve(strict=True)
@@ -132,6 +204,11 @@ def _find_source(root_name, relative, expected_size):
         except (OSError, ValueError):
             return None
 
+    # Candidate root is discovered anew after macOS remounts the share.
+    try:
+        locate_series_root(root_name)
+    except FileNotFoundError:
+        pass
     known = _verified_roots.get(root_name)
     if known is not None:
         resolved = validated(known)
