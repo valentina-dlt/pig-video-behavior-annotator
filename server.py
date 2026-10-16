@@ -62,6 +62,24 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urlsplit(self.path)
+        if parsed.path == "/api/network-folder":
+            root = parse_qs(parsed.query).get("root", [""])[0]
+            try:
+                path = network_video_stream.locate_series_root(root)
+                return self.respond(200, {"available": True, "root": root,
+                                          "mount": str(path)})
+            except (OSError, ValueError) as exc:
+                return self.respond(404, {"available": False, "error": str(exc)})
+        if parsed.path == "/api/network-catalogue":
+            args = parse_qs(parsed.query)
+            try:
+                catalogue = network_video_stream.discover_catalogue(
+                    args.get("root", [""])[0],
+                    args.get("start", [""])[0],
+                    args.get("end", [""])[0])
+                return self.respond(200, catalogue)
+            except (OSError, ValueError) as exc:
+                return self.respond(404, {"error": str(exc)})
         if parsed.path == "/api/network-video":
             token = parse_qs(parsed.query).get("token", [""])[0]
             return network_video_stream.serve(self, token)
