@@ -1971,6 +1971,99 @@
         (repeatsRemoved ? " (" + repeatsRemoved + " duplicate timestamps removed)" : ""));
     }
 
+    // Reconnect to the *current* mounted SMB share through the local server.
+    // The browser's saved FileSystemHandles are not used for this library:
+    // those handles can point to a missing mount after moving between networks.
+    async function restoreServerNetworkFolder(forceRescan = false) {
+      if (activePig !== "17" && activePig !== "28") return false;
+      const rootName = "Pens 1-12- Litter 2 and 3- Jan 23 onwards";
+      const rootResponse = await fetch("/api/network-folder?root=" +
+        encodeURIComponent(rootName), {cache:"no-store"});
+      const rootStatus = await rootResponse.json();
+      if (!rootResponse.ok || !rootStatus.available)
+        throw Error(rootStatus.error || "The university video share is not mounted.");
+      recordDiagnostic("network-folder-remounted", {
+        root:rootName, mountedPath:rootStatus.mount, pig:activePig
+      });
+
+      const rootLabel = "/Volumes/" + rootName + "/";
+      const {start, endExclusive} = reviewBounds();
+      const inReviewWeek = item => {
+        const timestamp = new Date(item.timestamp);
+        return Number.isFinite(timestamp.getTime()) &&
+          timestamp >= start && timestamp < endExclusive;
+      };
+      let items = null;
+      let source = "network scan";
+      if (!forceRescan) {
+        const cached = await readVideoCatalogue();
+        if (cached?.rootName === rootName && Array.isArray(cached.items)) {
+          const matching = cached.items.filter(item =>
+            inReviewWeek(item) && typeof item.name === "string" &&
+            typeof item.path === "string" && item.path.startsWith(rootLabel));
+          if (matching.length) {
+            items = matching.map(item => ({
+              id:item.path, name:item.name, path:item.path,
+              relative:item.path.slice(rootLabel.length),
+              timestamp:new Date(item.timestamp), serverOnly:true
+            }));
+            source = "remembered catalogue";
+          }
+        }
+      }
+      if (!items) {
+        els.status.textContent = "Reconnecting to live network share; checking video dates…";
+        const localDate = value => [
+          value.getFullYear(), String(value.getMonth() + 1).padStart(2,"0"),
+          String(value.getDate()).padStart(2,"0")
+        ].join("-");
+        const params = new URLSearchParams({
+          root:rootName, start:localDate(start), end:localDate(endExclusive)
+        });
+        const response = await fetch("/api/network-catalogue?" + params, {cache:"no-store"});
+        const result = await response.json();
+        if (!response.ok || !Array.isArray(result.items))
+          throw Error(result.error || "Could not scan the mounted video folder.");
+        items = result.items.map(item => {
+          const path = rootLabel + item.relative;
+          return {
+            id:path, name:item.name, path, relative:item.relative,
+            timestamp:new Date(item.timestamp), serverOnly:true
+          };
+        }).filter(inReviewWeek);
+        if (items.length) {
+          try { await storeVideoCatalogue(rootName, items); }
+          catch (error) {
+            recordDiagnostic("network-catalogue-cache-error", {
+              message:String(error.message || error)
+            });
+          }
+        }
+      }
+      if (!items.length) throw Error("No matching recordings found in the mounted review-week folder.");
+      VIDEO_ROOT = rootLabel; // Stable legacy IDs, not a real mount pathname.
+      els.commonFolder.value = rootStatus.mount + "/";
+      updatePigPaths();
+      videoQueue = deduplicateAndSort(items);
+      const resumeIndex = resumeVideo
+        ? videoQueue.findIndex(item => videoIdentity(item.path || item.name) === resumeVideo.id)
+        : -1;
+      currentQueueIndex = resumeIndex >= 0 ? resumeIndex : 0;
+      renderQueue();
+      buildTracker();
+      await loadQueuedVideo(currentQueueIndex);
+      if (!loadedVideoId) {
+        if (source === "remembered catalogue")
+          return restoreServerNetworkFolder(true);
+        throw Error("The network share was found, but the selected video could not be opened.");
+      }
+      els.loadPresetWeek.textContent = "Refresh network videos";
+      setWorklistExpanded(false);
+      update(videoQueue.length + " videos reconnected automatically for Pig " +
+        activePig + " (" + source + " at " + rootStatus.mount + ").");
+      return true;
+    }
+
     async function chooseOrReconnectFolder() {
       els.loadPresetWeek.disabled = true;
       try {
@@ -2004,6 +2097,20 @@
     }
 
     async function restoreRememberedFolder() {
+      if (activePig === "17" || activePig === "28") {
+        try {
+          els.status.textContent = "Finding the reconnected university network share…";
+          if (await restoreServerNetworkFolder()) return;
+        } catch (error) {
+          recordDiagnostic("automatic-network-reconnect-failed", {
+            message:String(error.message || error), pig:activePig
+          });
+          els.loadPresetWeek.textContent = "Retry network connection";
+          update("Could not reconnect to the university video share automatically: " +
+            error.message + " Reconnect the macOS share and click Retry network connection.");
+          return;
+        }
+      }
       try {
         els.status.textContent = "Checking saved video-folder permission…";
         const selectedFolder = await savedFolderHandle();
@@ -2034,9 +2141,20 @@
 
     async function loadPresetWeek() {
       els.loadPresetWeek.disabled = true;
-      update("Reading the remembered folder...");
       try {
-        await chooseOrReconnectFolder();
+        if (activePig === "17" || activePig === "28") {
+          update("Refreshing the university network video catalogue…");
+          await restoreServerNetworkFolder(true);
+        } else {
+          update("Reading the remembered folder…");
+          await chooseOrReconnectFolder();
+        }
+      } catch (error) {
+        recordDiagnostic("network-refresh-failed", {
+          message:String(error.message || error)
+        });
+        update("Network refresh failed: " + error.message +
+          " No review annotations were cleared.");
       } finally {
         els.loadPresetWeek.disabled = false;
       }
@@ -2175,11 +2293,14 @@
         const fileHandleOpenedAt = performance.now();
         if (item.handle) item.file = await item.handle.getFile();
         if (requestId !== videoLoadRequest) return;
-        if (!item.file) throw new Error("The selected video could not be opened.");
-        recordDiagnostic("file-handle-open", {
-          filename:item.name, milliseconds:Math.round(performance.now() - fileHandleOpenedAt),
-          bytes:item.file.size, lastModified:item.file.lastModified
-        });
+        if (!item.file && !item.serverOnly)
+          throw new Error("The selected video could not be opened.");
+        if (item.file) {
+          recordDiagnostic("file-handle-open", {
+            filename:item.name, milliseconds:Math.round(performance.now() - fileHandleOpenedAt),
+            bytes:item.file.size, lastModified:item.file.lastModified
+          });
+        }
         // Existing Play/Next buttons use the normal network MP4, delivered by
         // localhost HTTP byte ranges with bounded read-ahead. Only audio
         // track metadata is hidden from Chrome; no raw recording is changed.
@@ -2187,17 +2308,20 @@
         let streamUrl = null;
         let delivery = "browser-network-blob-fallback";
         try {
-          const relative = item.path?.startsWith(VIDEO_ROOT)
-            ? item.path.slice(VIDEO_ROOT.length) : item.name;
+          const relative = item.relative || (item.path?.startsWith(VIDEO_ROOT)
+            ? item.path.slice(VIDEO_ROOT.length) : item.name);
           const folderName = VIDEO_ROOT.split("/").filter(Boolean).pop();
+          const knownSize = item.file?.size ?? item.size ?? null;
           const registration = await fetch("/api/network-video", {
             method:"POST",
             headers:{"Content-Type":"application/json"},
-            body:JSON.stringify({root:folderName, relative, size:item.file.size})
+            body:JSON.stringify({root:folderName, relative, size:knownSize})
           });
           const response = await registration.json();
-          if (!registration.ok || !response.url || response.bytes !== item.file.size)
+          if (!registration.ok || !response.url ||
+              (knownSize != null && response.bytes !== knownSize))
             throw Error(response.error || "Network stream registration failed.");
+          item.size = response.bytes;
           streamUrl = response.url;
           delivery = response.transport || "network-http-ranges";
           recordDiagnostic("network-stream-ready", {
@@ -2205,11 +2329,13 @@
             bytes:response.bytes, audioTracksExcluded:response.audioTracksExcluded
           });
         } catch (error) {
-          // Legacy browser FileSystemHandle playback remains available if the
-          // Mac's share is not discoverable by the local server.
           recordDiagnostic("network-stream-unavailable", {
             filename:item.name, reason:String(error.message || error)
           });
+          if (!item.file) throw Error(
+            "Mounted recording could not be served: " + String(error.message || error));
+          // Legacy browser FileSystemHandle playback remains available for
+          // recordings that still have a valid Chrome folder handle.
           const videoOnly = await videoOnlyPlaybackView(item.file);
           if (requestId !== videoLoadRequest) return;
           playbackSource = videoOnly.blob;
@@ -2227,6 +2353,8 @@
           recordDiagnostic("network-stream-player-fallback", {
             filename:item.name,reason:String(error.message || error)
           });
+          if (!item.file) throw Error(
+            "Live network stream failed to initialize: " + String(error.message || error));
           const fallback = await videoOnlyPlaybackView(item.file);
           if (requestId !== videoLoadRequest) return;
           streamUrl = null;
@@ -2235,7 +2363,7 @@
         }
         if (requestId !== videoLoadRequest) return;
         recordDiagnostic("video-opened", {
-          filename:item.name, bytes:item.file?.size || 0,
+          filename:item.name, bytes:item.file?.size ?? item.size ?? 0,
           milliseconds:Math.round(performance.now() - openStartedAt),
           source:delivery
         });
