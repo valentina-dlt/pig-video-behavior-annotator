@@ -3115,18 +3115,16 @@
       const fidelity = videoDisplayFidelity();
       const resolution = fidelity
         ? fidelity.sourceWidth + "×" + fidelity.sourceHeight +
-          (fidelity.displayUpscaled ? " (display enlarged)" : " (native source)")
+          (fidelity.displayUpscaled ? " enlarged" : "")
         : "resolution unknown";
       const droppedPercent = quality?.totalVideoFrames
-        ? " (" + (100 * quality.droppedVideoFrames / quality.totalVideoFrames).toFixed(0) + "%)"
-        : "";
+        ? (100 * quality.droppedVideoFrames / quality.totalVideoFrames).toFixed(0) + "%"
+        : dropped;
       playbackHealth.textContent =
-        (isVideoLoading ? "Loading" : video.seeking ? "Seeking" : video.paused ? "Paused" : advancing ? "Playing" : "No time progress") +
-        " | " + resolution + " | zoom " + playbackZoom.scale.toFixed(1) + "x" +
-        " | speed " + video.playbackRate + "x | dropped: " + dropped +
-        droppedPercent + " | buffer: " + bufferAhead +
-        " | readyState: " + video.readyState +
-        " | networkState: " + video.networkState;
+        (isVideoLoading ? "Loading" : video.seeking ? "Seeking" : video.paused ? "Paused" : advancing ? "Playing" : "Stalled") +
+        " · " + resolution + " · zoom " + playbackZoom.scale.toFixed(1) + "×" +
+        " · speed " + video.playbackRate + "× · dropped " + droppedPercent +
+        " · buffer " + bufferAhead + " · RS" + video.readyState;
     }, 1000);
 
     document.getElementById("downloadDiagnostics").addEventListener("click", async () => {
