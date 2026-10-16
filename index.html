@@ -221,7 +221,8 @@
       background: #101513;
       display: block;
       transform-origin: center;
-      will-change: transform;
+      /* Normal playback stays in Chrome's native video compositing path.
+         Do not force a permanently transformed GPU layer for 4K footage. */
     }
 
     .video-stage.zoomed video {
@@ -1203,6 +1204,28 @@
       });
       if (diagnosticHistory.length > 800) diagnosticHistory.shift();
     }
+    function videoDisplayFidelity() {
+      const video = els.video;
+      const sourceWidth = video.videoWidth || 0;
+      const sourceHeight = video.videoHeight || 0;
+      if (!sourceWidth || !sourceHeight) return null;
+      const rectangle = video.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      // object-fit: contain; distinguish physical display upscaling from
+      // actual changes to encoded source resolution.
+      const physicalScale = Math.min(
+        rectangle.width * dpr / sourceWidth,
+        rectangle.height * dpr / sourceHeight
+      );
+      return {
+        sourceWidth, sourceHeight,
+        zoom:playbackZoom.scale,
+        devicePixelRatio:dpr,
+        displayScale:Math.round(physicalScale * 100) / 100,
+        displayUpscaled:physicalScale > 1.03
+      };
+    }
+
     function playerSnapshot() {
       const video = els.video;
       let bufferAhead = null;
@@ -1224,6 +1247,7 @@
         decodedFrames: video.getVideoPlaybackQuality?.()?.totalVideoFrames ?? null,
         droppedFrames: video.getVideoPlaybackQuality?.()?.droppedVideoFrames ?? null,
         videoWidth: video.videoWidth, videoHeight: video.videoHeight,
+        visualFidelity:videoDisplayFidelity(),
         errorCode: video.error?.code || null,
         errorMessage: video.error?.message || null
       };
@@ -1309,9 +1333,18 @@
       playbackZoom.y = Math.min(maxOffset, Math.max(-maxOffset, Number(playbackZoom.y) || 0));
       if (playbackZoom.scale === 1) playbackZoom.x = playbackZoom.y = 0;
       const stage = els.video.parentElement;
-      const x = playbackZoom.x * stage.clientWidth;
-      const y = playbackZoom.y * stage.clientHeight;
-      els.video.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${playbackZoom.scale})`;
+      if (playbackZoom.scale === 1) {
+        // CSS transform(even scale(1)) can unnecessarily resample 4K video.
+        // Restore native painting whenever the user isn't zoomed in.
+        els.video.style.transform = "none";
+        els.video.style.willChange = "auto";
+      } else {
+        const x = playbackZoom.x * stage.clientWidth;
+        const y = playbackZoom.y * stage.clientHeight;
+        els.video.style.transform =
+          `translate(${x}px, ${y}px) scale(${playbackZoom.scale})`;
+        els.video.style.willChange = "auto";
+      }
       stage.classList.toggle("zoomed", playbackZoom.scale > 1);
       els.zoomReadout.textContent = `Zoom ${playbackZoom.scale.toFixed(1)}x`;
       if (save) localStorage.setItem("pigVideoPlaybackZoom", JSON.stringify(playbackZoom));
@@ -3079,10 +3112,20 @@
         }
         lastDroppedFrames = quality.droppedVideoFrames;
       }
+      const fidelity = videoDisplayFidelity();
+      const resolution = fidelity
+        ? fidelity.sourceWidth + "×" + fidelity.sourceHeight +
+          (fidelity.displayUpscaled ? " (display enlarged)" : " (native source)")
+        : "resolution unknown";
+      const droppedPercent = quality?.totalVideoFrames
+        ? " (" + (100 * quality.droppedVideoFrames / quality.totalVideoFrames).toFixed(0) + "%)"
+        : "";
       playbackHealth.textContent =
         (isVideoLoading ? "Loading" : video.seeking ? "Seeking" : video.paused ? "Paused" : advancing ? "Playing" : "No time progress") +
-        " | " + video.playbackRate + "x | buffer ahead: " + bufferAhead +
-        " | dropped frames: " + dropped + " | readyState: " + video.readyState +
+        " | " + resolution + " | zoom " + playbackZoom.scale.toFixed(1) + "x" +
+        " | speed " + video.playbackRate + "x | dropped: " + dropped +
+        droppedPercent + " | buffer: " + bufferAhead +
+        " | readyState: " + video.readyState +
         " | networkState: " + video.networkState;
     }, 1000);
 
