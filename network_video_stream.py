@@ -310,9 +310,29 @@ def _read_and_cache(entry, block_num, key):
     # Worker fills and immediately caches prefetched blocks; completed
     # Futures never retain uncapped video data for other clips.
     try:
+        offset = block_num * BLOCK
+        required = min(BLOCK, entry["size"] - offset)
+        if required <= 0:
+            raise OSError("Requested video block lies outside the original recording")
         with entry["path"].open("rb") as source:
-            source.seek(block_num * BLOCK)
-            data = source.read(BLOCK)
+            stamp = os.fstat(source.fileno())
+            if (stamp.st_size != entry["size"] or
+                    stamp.st_mtime_ns != entry["mtime"]):
+                raise OSError("Network recording changed after playback started")
+            source.seek(offset)
+            # A network read can finish short. Never mistake an incomplete
+            # block for complete HEVC bitstream data or put it in the cache.
+            parts = []
+            remaining = required
+            while remaining:
+                part = source.read(remaining)
+                if not part:
+                    raise OSError(
+                        "Incomplete network video read at offset %d: missing %d bytes"
+                        % (offset + required - remaining, remaining))
+                parts.append(part)
+                remaining -= len(part)
+            data = b"".join(parts)
         with _lock:
             if key not in _cache:
                 _cache[key] = data
@@ -389,6 +409,15 @@ def serve(handler, token):
         code = 206
     else:
         start, end, code = 0, size - 1, 200
+    # Check the starting block *before* committing a 200/206 response.
+    # Missing or changed SMB data must fail explicitly rather than claiming
+    # the browser has a complete, valid MP4 range.
+    try:
+        _get_block(entry, start // BLOCK)
+    except (OSError, TimeoutError) as error:
+        print("Network video read failed before response:", str(error), flush=True)
+        handler.send_error(503, "Network video source temporarily unreadable")
+        return
     handler.send_response(code)
     handler.send_header("Content-Type", "video/mp4")
     handler.send_header("Accept-Ranges", "bytes")
