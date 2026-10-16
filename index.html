@@ -3423,6 +3423,27 @@
       switchingPig = false;
       setAutosaveStatus("Restore error: " + error.message);
     });
+    // When the laptop returns to a campus network/VPN after this tab opened,
+    // retry the remounted share without a picker, reload, or folder rescan.
+    // Do not touch a successfully loaded recording or the saved review data.
+    let backgroundReconnectBusy = false;
+    window.setInterval(async () => {
+      if (!["17","28"].includes(activePig) || loadedVideoId ||
+          isVideoLoading || switchingPig || backgroundReconnectBusy) return;
+      backgroundReconnectBusy = true;
+      try {
+        const status = await fetch("/api/network-folder?root=" +
+          encodeURIComponent("Pens 1-12- Litter 2 and 3- Jan 23 onwards"),
+          {cache:"no-store"});
+        if (status.ok && !loadedVideoId && !isVideoLoading)
+          await restoreServerNetworkFolder();
+      } catch (error) {
+        // The LaunchAgent also retries while offline; avoid alert spam.
+        console.debug("University network not ready for auto-reconnection:", error);
+      } finally {
+        backgroundReconnectBusy = false;
+      }
+    }, 30000);
     window.addEventListener("beforeunload", () => { if (!switchingPig) saveDraft(true); });
   </script>
 </body>
