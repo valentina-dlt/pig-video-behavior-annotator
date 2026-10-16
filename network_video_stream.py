@@ -136,6 +136,17 @@ def locate_series_root(root_name=SERIES):
         return previous
     _verified_roots.pop(root_name, None)
 
+    # Exact research-library location supplied from the mounted CMVM share.
+    # The extra "sbms/groups" levels are required; they are NOT present
+    # in LIBRARY_PATH, which previously caused false "share not mounted".
+    volumes = Path("/Volumes")
+    for mount_name in ("cmvm", "cmvm-1", "cmvm-2"):
+        actual_root = volumes / mount_name / "sbms" / "groups"
+        candidate = actual_root.joinpath(*LIBRARY_PATH, root_name)
+        if is_usable(candidate):
+            _verified_roots[root_name] = candidate
+            return candidate
+
     volumes = Path("/Volumes")
     if not volumes.is_dir():
         raise FileNotFoundError("macOS /Volumes is not available")
@@ -150,7 +161,15 @@ def locate_series_root(root_name=SERIES):
             with os.scandir(mount) as entries:
                 mounts.extend(Path(entry.path) for entry in entries
                               if entry.is_dir(follow_symlinks=False))
+            # Directory hierarchies beneath CMVM have an additional
+            # department/groups level. Try that explicit prefix before the
+            # older shallow-root fallbacks.
             for base in mounts:
+                special = base / "groups"
+                candidate = special.joinpath(*LIBRARY_PATH, root_name)
+                if is_usable(candidate):
+                    _verified_roots[root_name] = candidate
+                    return candidate
                 for skip in range(len(LIBRARY_PATH) + 1):
                     candidate = base.joinpath(*LIBRARY_PATH[skip:], root_name)
                     if is_usable(candidate):
