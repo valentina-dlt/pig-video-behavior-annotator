@@ -249,4 +249,17 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    # The user requested automatic reconnection across Wi-Fi/location changes.
+    # Install a user-scoped launchd task (no root access, stored passwords,
+    # modification of video files, or change to university network settings).
+    try:
+        result = subprocess.run(
+            [sys.executable, str(PROJECT_DIR / "autoconnect_cmvm.py"), "--install"],
+            capture_output=True, text=True, timeout=18, check=False
+        )
+        if result.returncode:
+            print("CMVM auto-mount setup:", (result.stderr or result.stdout).strip(),
+                  flush=True)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        print("CMVM auto-mount setup unavailable:", error, flush=True)
     ThreadingHTTPServer(("127.0.0.1", 8765), Handler).serve_forever()
