@@ -894,6 +894,7 @@
           <div class="row">
             <button id="back5" type="button">-5s</button>
             <button id="playPause" class="primary" type="button">Play</button>
+            <button id="reversePlay" type="button" aria-pressed="false" title="Play backwards at the selected speed">Reverse ◀</button>
             <button id="forward5" type="button">+5s</button>
             <button id="speedDown" type="button">Speed -</button>
             <button id="speedUp" type="button">Speed +</button>
@@ -1266,6 +1267,65 @@
     let showFinished = false;
     let preferredPlaybackRate = Math.min(16, Math.max(0.25, Number(localStorage.getItem("pigVideoPlaybackRate")) || 1));
     let preferredVolume = Number(localStorage.getItem("pigVideoVolume") ?? 1);
+    // Reverse uses bounded seeks: Chrome does not reliably support negative playbackRate.
+    let reverseActive = false;
+    let reverseTimer = null;
+    let reverseLastTick = 0;
+    let reverseTargetTime = 0;
+    function updateReverseButton() {
+      const button = document.getElementById("reversePlay");
+      button.setAttribute("aria-pressed", String(reverseActive));
+      button.textContent = reverseActive ? "Stop reverse ■" : "Reverse ◀";
+    }
+    function stopReverse() {
+      reverseActive = false;
+      if (reverseTimer !== null) clearInterval(reverseTimer);
+      reverseTimer = null;
+      reverseLastTick = 0;
+      updateReverseButton();
+      updatePlayPauseButton();
+    }
+    function reverseTick() {
+      if (!reverseActive) return;
+      if (isVideoLoading || !loadedVideoId || !els.video.src || els.video.error) {
+        stopReverse();
+        return;
+      }
+      const now = performance.now();
+      const elapsed = Math.min(0.5, Math.max(0, (now - reverseLastTick) / 1000));
+      reverseLastTick = now;
+      reverseTargetTime = Math.max(0, reverseTargetTime - elapsed * preferredPlaybackRate);
+      // Avoid stacking seeks while Chrome/network decoding is still catching up.
+      if (!els.video.seeking && els.video.readyState >= HTMLMediaElement.HAVE_METADATA) {
+        if (Math.abs(els.video.currentTime - reverseTargetTime) >= 0.04) {
+          try { els.video.currentTime = reverseTargetTime; }
+          catch (error) { stopReverse(); update("Reverse playback stopped: " + error.message); return; }
+        }
+      }
+      if (reverseTargetTime <= 0 && !els.video.seeking) {
+        stopReverse();
+        update("Reached the beginning of the video.");
+      }
+    }
+    function startReverse() {
+      if (isVideoLoading || !loadedVideoId || !els.video.src || els.video.readyState < HTMLMediaElement.HAVE_METADATA) {
+        update("Load a video before starting reverse playback.");
+        return;
+      }
+      if (reverseActive) return;
+      els.video.pause();
+      reverseActive = true;
+      reverseTargetTime = els.video.currentTime || 0;
+      reverseLastTick = performance.now();
+      updateReverseButton();
+      updatePlayPauseButton();
+      reverseTimer = setInterval(reverseTick, 100);
+      update("Reversing at " + preferredPlaybackRate + "x (muted reverse preview).");
+    }
+    function toggleReverse() {
+      if (reverseActive) { stopReverse(); update("Reverse playback paused."); }
+      else startReverse();
+    }
     let preferredMuted = localStorage.getItem("pigVideoMuted") === "true";
     let playbackZoom = JSON.parse(localStorage.getItem("pigVideoPlaybackZoom") || '{"scale":1,"x":0,"y":0}');
     let zoomDrag = null;
@@ -1300,7 +1360,7 @@
       preferredPlaybackRate = PLAYBACK_RATES[nextIndex];
       try {
         applyPlaybackRate();
-        update(`Playback speed set to ${els.video.playbackRate}x.`);
+        update(`Playback speed set to ${reverseActive ? "reverse " : ""}${els.video.playbackRate}x.`);
       } catch (error) {
         preferredPlaybackRate = previous;
         update("Chrome rejected that playback speed: " + error.message);
@@ -1308,7 +1368,7 @@
     }
 
     function updatePlayPauseButton() {
-      document.getElementById("playPause").textContent = els.video.paused ? "Play" : "Pause";
+      document.getElementById("playPause").textContent = reverseActive ? "Pause" : (els.video.paused ? "Play" : "Pause");
     }
 
     function applyAudioSettings() {
@@ -2313,6 +2373,7 @@
     }
 
     async function loadQueuedVideo(index) {
+      stopReverse();
       const item = videoQueue[index];
       if (!item) return;
       const requestId = ++videoLoadRequest;
@@ -2478,7 +2539,7 @@
       document.getElementById("eventsSummary").textContent = `Events (${state.events.length})`;
       els.minutesDone.textContent = Math.floor(state.maxViewed / 60);
       els.clipProgress.textContent = `${Math.round(progress)}%`;
-      els.timeReadout.textContent = `${formatTime(els.video.currentTime)} / ${formatTime(state.duration)} at ${preferredPlaybackRate.toFixed(2)}x`;
+      els.timeReadout.textContent = `${formatTime(els.video.currentTime)} / ${formatTime(state.duration)} at ${reverseActive ? "−" : ""}${preferredPlaybackRate.toFixed(2)}x`;
       els.scrubberTime.textContent = `${formatTime(els.video.currentTime)} / ${formatTime(state.duration)}`;
       els.videoScrubber.max = Number.isFinite(state.duration) ? String(state.duration) : "0";
       els.videoScrubber.value = String(Math.min(els.video.currentTime || 0, state.duration || 0));
@@ -2540,6 +2601,7 @@
 
     function loadVideo(item, pathHint = "", streamUrl = null) {
       if (!item) return;
+      stopReverse();
       const file = item.file || item;
       els.video.pause();
       updatePlayPauseButton();
@@ -3193,7 +3255,7 @@
       updatePlayPauseButton();
       if (!isVideoLoading) update(`Video loaded at ${preferredPlaybackRate}x.`);
     });
-    els.video.addEventListener("play", updatePlayPauseButton);
+    els.video.addEventListener("play", () => { if (reverseActive) stopReverse(); updatePlayPauseButton(); });
     els.video.addEventListener("pause", () => {
       updatePlayPauseButton();
       if (!isVideoLoading && loadedVideoId && Number.isFinite(els.video.currentTime)) {
@@ -3226,7 +3288,7 @@
       els.clipProgress.textContent = Math.round(progress) + "%";
       els.timeReadout.textContent =
         formatTime(els.video.currentTime) + " / " + formatTime(state.duration) +
-        " at " + els.video.playbackRate.toFixed(2) + "x";
+        " at " + (reverseActive ? "−" : "") + els.video.playbackRate.toFixed(2) + "x";
       els.scrubberTime.textContent =
         formatTime(els.video.currentTime) + " / " + formatTime(state.duration);
       const maxTime = Number.isFinite(state.duration) ? String(state.duration) : "0";
@@ -3244,6 +3306,7 @@
       update();
     });
     els.video.addEventListener("ended", () => {
+      if (reverseActive) { stopReverse(); return; }
       markCurrentFinished();
       update("Playback ended; moved to the next unfinished video.");
     });
@@ -3300,16 +3363,20 @@
       update(removed ? "Undid last event." : "No events to undo.");
     });
     document.getElementById("playPause").addEventListener("click", () => {
+      if (reverseActive) { stopReverse(); return; }
       if (els.video.paused && !isVideoLoading && loadedVideoId) {
         els.video.play().catch(error => { if (error.name !== "AbortError") update("Chrome could not start this video: " + error.name + " — " + error.message); });
       } else {
         els.video.pause();
       }
     });
+    document.getElementById("reversePlay").addEventListener("click", toggleReverse);
     document.getElementById("back5").addEventListener("click", () => {
+      stopReverse();
       els.video.currentTime = Math.max(0, els.video.currentTime - 5);
     });
     document.getElementById("forward5").addEventListener("click", () => {
+      stopReverse();
       els.video.currentTime = Math.min(els.video.duration || Infinity, els.video.currentTime + 5);
     });
     document.getElementById("speedDown").addEventListener("click", () => {
@@ -3374,6 +3441,7 @@
     els.video.addEventListener("pointercancel", endZoomDrag);
     window.addEventListener("resize", () => applyPlaybackZoom());
     els.videoScrubber.addEventListener("input", () => {
+      stopReverse();
       if (!Number.isFinite(els.video.duration)) return;
       els.video.currentTime = Number(els.videoScrubber.value);
       update();
@@ -3416,7 +3484,7 @@
         Slash: () => runBehaviorAction(behaviors[1]),
         KeyT: () => runBehaviorAction(behaviors[2]),
         KeyR: () => runBehaviorAction(behaviors[3]),
-        Space: () => els.video.paused
+        Space: () => reverseActive ? stopReverse() : els.video.paused
           ? (!isVideoLoading && loadedVideoId ? els.video.play().catch(error => { if (error.name !== "AbortError") update("Chrome could not start this video: " + error.name + " — " + error.message); }) : null)
           : els.video.pause(),
         KeyZ: () => {
@@ -3424,9 +3492,11 @@
           update("Undid last event.");
         },
         ArrowLeft: () => {
+          stopReverse();
           els.video.currentTime = Math.max(0, els.video.currentTime - 5);
         },
         ArrowRight: () => {
+          stopReverse();
           els.video.currentTime = Math.min(els.video.duration || Infinity, els.video.currentTime + 5);
         },
         KeyB: () => document.getElementById("toggleButtons").click(),
