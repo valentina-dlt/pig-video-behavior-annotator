@@ -1441,7 +1441,7 @@
           const key = videoIdentity(item.path || item.name || item.file?.name);
           if (!unique.has(key) || item.path === TRACKER_START_FILE) unique.set(key, item);
         });
-      return Array.from(unique.values()).sort((a, b) => (b.timestamp || parseVideoDate(b.path)) - (a.timestamp || parseVideoDate(a.path)));
+      return Array.from(unique.values()).sort((a, b) => (a.timestamp || parseVideoDate(a.path)) - (b.timestamp || parseVideoDate(b.path)));
     }
 
     function reviewBounds() {
@@ -1730,7 +1730,7 @@
           };
         })
         .filter(row => row.timestamp && row.timestamp >= windowStart && row.timestamp < endExclusive)
-        .sort((a, b) => b.timestamp - a.timestamp);
+        .sort((a, b) => a.timestamp - b.timestamp);
       renderTracker();
       saveDraft(true);
       update(`Tracker built with ${trackerRows.length} videos. Filename "watched" text was ignored.`);
