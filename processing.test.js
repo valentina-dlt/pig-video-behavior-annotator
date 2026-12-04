@@ -1,0 +1,12 @@
+const assert=require("node:assert/strict");
+const {stamp,markersFor,groupMarkers}=require("./processing.js");
+const mk=(file,time,label="Yes")=>({time,seizureDetected:label,sourceMetadata:{video_file:file}});
+const events=[mk("2023-03-02 23-59-00.mp4",45),mk("2023-03-03 00-29-00.mp4",0,"Possible"),mk("2023-03-03 01-59-00.mp4",0),mk("2023-03-03 01-59-00.mp4",5,"No"),mk("bad",1)];
+const a=markersFor("17",{state:{events}}),b=markersFor("28",{state:{events}});
+assert.equal(a.out.length,3);assert.equal(a.skipped.length,1);
+assert.equal(groupMarkers(a.out,60).length,2);
+assert.equal(groupMarkers(a.out,1).length,3);
+assert.equal(groupMarkers([...a.out,...b.out],60).length,4);
+assert.equal(groupMarkers(a.out,60)[0].markers.length,2);
+assert.equal(stamp("2023-03-02 23-59-00_watched.mp4"),Date.parse("2023-03-02T23:59:00Z"));
+console.log("Grouping, midnight, multiple recordings, pig separation, unresolved timestamp and negative exclusion passed");
