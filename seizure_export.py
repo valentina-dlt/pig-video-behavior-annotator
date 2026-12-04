@@ -84,10 +84,10 @@ def validate(groups, raw_sessions):
     return result
 
 def executable(name):
-    for p in (shutil.which(name), "/opt/homebrew/bin/"+name, "/usr/local/bin/"+name, "/usr/bin/"+name):
+    for p in (shutil.which(name), str(Path.home()/".local"/"bin"/name), "/opt/homebrew/bin/"+name, "/usr/local/bin/"+name, "/usr/bin/"+name):
         if p and os.path.isfile(p) and os.access(p,os.X_OK):
             return p
-    raise RuntimeError(name+" not found. Install FFmpeg (e.g. brew install ffmpeg), then retry.")
+    raise RuntimeError(name+" not found. Install FFmpeg and FFprobe (Homebrew or standalone binaries in ~/.local/bin), then retry.")
 
 def available():
     try:
