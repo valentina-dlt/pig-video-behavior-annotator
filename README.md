@@ -85,3 +85,8 @@ Planned final outputs: `CDKL5_Pig_Seizure_Log.xlsx` and matching CSV (Pig, Seizu
 ## Seizure Processing — stage 2
 
 The Review tab displays only confirmed episodes, chronological per pig, with date-inclusive clip paths. Edit pig IDs and recording timestamps (within the same verified recording); use Open to correct cross-recording bounds or crop in Consolidate. Preview the crop at onset and offset and mark it verified. Review reports unresolved groups and missing marker accounting without showing rejected or merged rows. Add omitted episodes via source recording lookup and validate them in Consolidate. Export remains disabled until the next implementation stage.
+
+
+## Seizure Processing — stage 3
+
+Consolidate: Zoom +/− (1×–8×), Reset zoom and drag to pan; crop coordinates remain normalized to the source frame. Export verifies that every original Yes/Possible marker is accounted for, all groups are resolved, and all confirmed crops are verified. It runs locally in the background and writes each run to `session_data/exports/<run>/CDKL5 Pig Seizure Review/`, never overwriting an earlier run. Excel/CSV use the agreed columns and relative clickable clip paths. FFmpeg/FFprobe must be installed for MP4 production (Homebrew paths supported). The exporter reads original recordings without modifying them; small camera gaps are logged and the timestamp jumps over missing footage, larger gaps or ambiguous sources stop export. Source-native frame rate and crop dimensions are preserved (even-pixel rounding for H.264). Test with `python test_export.py` (test-only dependency openpyxl).
