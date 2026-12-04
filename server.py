@@ -16,6 +16,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
 import network_video_stream
+import seizure_export
 
 PROJECT_DIR = Path(__file__).resolve().parent
 DATA_DIR = PROJECT_DIR / "session_data"
@@ -70,6 +71,10 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urlsplit(self.path)
+        if parsed.path == "/api/export-status":
+            return self.respond(200, seizure_export.snapshot())
+        if parsed.path == "/api/export-dependencies":
+            return self.respond(200, seizure_export.available())
         if parsed.path == "/api/processing":
             try:
                 with PROCESSING_LOCK:
@@ -196,6 +201,39 @@ class Handler(SimpleHTTPRequestHandler):
             return self.respond(500, {"error": "Cannot read session.json: " + str(exc)})
 
     def do_POST(self):
+        if self.path == "/api/export":
+            if urlsplit(self.headers.get("Origin", "")).netloc not in ("127.0.0.1:8765", "localhost:8765"):
+                return self.respond(403, {"error": "Only the local annotator can export"})
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 0 < size <= 4096:
+                    return self.respond(413, {"error": "Invalid export request"})
+                settings = json.loads(self.rfile.read(size))
+                for key in ("before", "after"):
+                    if not seizure_export.finite(settings.get(key)) or not 0 <= settings[key] <= 300:
+                        raise ValueError("Padding must be 0–300 seconds")
+                for key in ("labels", "audio", "sheet", "clips"):
+                    if not isinstance(settings.get(key), bool):
+                        raise ValueError("Invalid export setting")
+                if not settings["sheet"] and not settings["clips"]:
+                    raise ValueError("Select at least one output")
+                if settings["clips"] and not seizure_export.available()["available"]:
+                    raise ValueError(seizure_export.available()["error"])
+                with PROCESSING_LOCK:
+                    current = processing_state()
+                    if current["revision"] != settings.get("revision"):
+                        return self.respond(409, {"error": "Review changed; refresh before export"})
+                    raw = []
+                    for pig in set(list_pigs()) | ({"17"} if (DATA_DIR / "session.json").exists() else set()):
+                        source, _ = paths_for(pig)
+                        if not source.exists() and pig == "17":
+                            source = DATA_DIR / "session.json"
+                        if source.exists():
+                            raw.append((pig, json.loads(source.read_text(encoding="utf-8"))))
+                    rows = seizure_export.validate(current["groups"], raw)
+                    return self.respond(202, seizure_export.start(DATA_DIR, rows, settings))
+            except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+                return self.respond(400, {"error": str(exc)})
         if self.path == "/api/processing":
             if urlsplit(self.headers.get("Origin", "")).netloc not in ("127.0.0.1:8765", "localhost:8765"):
                 return self.respond(403, {"error": "Only the local annotator can save review data"})
@@ -315,4 +353,5 @@ if __name__ == "__main__":
     except (OSError, subprocess.TimeoutExpired) as error:
         print("CMVM auto-mount setup unavailable:", error, flush=True)
     ThreadingHTTPServer(("127.0.0.1", 8765), Handler).serve_forever()
+
 
