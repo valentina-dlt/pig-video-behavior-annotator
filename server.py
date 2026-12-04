@@ -14,6 +14,7 @@ from urllib.parse import urlsplit, parse_qs
 from datetime import datetime, timezone
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Lock
 import network_video_stream
 
 PROJECT_DIR = Path(__file__).resolve().parent
@@ -28,6 +29,13 @@ def list_pigs():
     return sorted(p.name[4:] for p in DATA_DIR.glob("pig_*") if p.is_dir())
 
 MAX_BODY = 20 * 1024 * 1024
+PROCESSING_PATH = DATA_DIR / "processing" / "review.json"
+PROCESSING_LOCK = Lock()
+
+def processing_state():
+    if PROCESSING_PATH.exists():
+        return json.loads(PROCESSING_PATH.read_text(encoding="utf-8"))
+    return {"revision": 0, "gap": 60, "groups": []}
 
 
 def atomic_write(path, data):
@@ -62,6 +70,12 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urlsplit(self.path)
+        if parsed.path == "/api/processing":
+            try:
+                with PROCESSING_LOCK:
+                    return self.respond(200, processing_state())
+            except (OSError, ValueError) as exc:
+                return self.respond(500, {"error": str(exc)})
         if parsed.path == "/api/network-folder":
             root = parse_qs(parsed.query).get("root", [""])[0]
             try:
@@ -182,6 +196,44 @@ class Handler(SimpleHTTPRequestHandler):
             return self.respond(500, {"error": "Cannot read session.json: " + str(exc)})
 
     def do_POST(self):
+        if self.path == "/api/processing":
+            if urlsplit(self.headers.get("Origin", "")).netloc not in ("127.0.0.1:8765", "localhost:8765"):
+                return self.respond(403, {"error": "Only the local annotator can save review data"})
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 0 < size <= MAX_BODY:
+                    return self.respond(413, {"error": "Invalid review size"})
+                packet = json.loads(self.rfile.read(size))
+                groups = packet["groups"]
+                gap = packet["gap"]
+                if not isinstance(groups, list) or not isinstance(gap, (int, float)) or not 1 <= gap <= 1440:
+                    raise ValueError("Invalid review data")
+                ids = set()
+                group_ids = set()
+                for group in groups:
+                    if group["status"] not in ("pending", "confirmed", "rejected", "uncertain") or not group["markers"]:
+                        raise ValueError("Invalid review group")
+                    if group["id"] in group_ids:
+                        raise ValueError("Duplicate review group")
+                    group_ids.add(group["id"])
+                    for marker in group["markers"]:
+                        if marker["id"] in ids:
+                            raise ValueError("Duplicate original marker")
+                        ids.add(marker["id"])
+                with PROCESSING_LOCK:
+                    previous = processing_state()
+                    if packet["revision"] != previous["revision"]:
+                        return self.respond(409, {"error": "Review changed in another tab. Reload before editing."})
+                    previous_ids = {m["id"] for g in previous["groups"] for m in g["markers"]}
+                    if not previous_ids.issubset(ids):
+                        raise ValueError("Cannot remove original markers from review history")
+                    packet = {"revision": previous["revision"] + 1, "gap": gap, "groups": groups}
+                    if PROCESSING_PATH.exists():
+                        shutil.copy2(PROCESSING_PATH, PROCESSING_PATH.with_suffix(".json.bak"))
+                    atomic_write(PROCESSING_PATH, json.dumps(packet, ensure_ascii=False, indent=2).encode("utf-8"))
+                    return self.respond(200, {"revision": packet["revision"]})
+            except (OSError, ValueError, TypeError, KeyError) as exc:
+                return self.respond(400, {"error": str(exc)})
         if self.path == "/api/network-video":
             origin = self.headers.get("Origin", "")
             if urlsplit(origin).netloc not in ("127.0.0.1:8765", "localhost:8765"):
@@ -263,3 +315,4 @@ if __name__ == "__main__":
     except (OSError, subprocess.TimeoutExpired) as error:
         print("CMVM auto-mount setup unavailable:", error, flush=True)
     ThreadingHTTPServer(("127.0.0.1", 8765), Handler).serve_forever()
+
