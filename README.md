@@ -73,3 +73,10 @@ The **Update from GitHub** toolbar button saves the active pig first, checks the
 Session controls start minimized. Use **Show session controls** in the compact top bar to access updates, pig selection, saving and imports; **Hide session controls** returns the space to the video. This preference is remembered on this browser. Autosave status stays visible and saving continues while controls are hidden. On laptop-width screens, the video fits the available screen height and the annotation sidebar stays in the normal page layout with compact controls and no separate scrollbar.
 
 The **Video setup & worklist** toggle shares the compact top bar with session controls. The events preview wraps long notes within the sidebar width. Session points have been removed.
+
+
+## Seizure Processing — stage 1
+
+Open **Seizure Processing** from the original annotator header. This separate page reads saved sessions for all pigs and groups Yes/Possible markers with a 60-minute consecutive-marker gap, across recording boundaries. Original recordings and session files remain unchanged. Review progress is saved locally to `session_data/processing/review.json`, with revision checks and a previous-version backup. Load recordings, set onset/offset, draw and preview a crop, confirm/reject/defer, or merge/split untouched groups. New markers can be refreshed without replacing existing review work. Unresolved source timestamps and ambiguous recordings are surfaced instead of guessed. Review and Export are reserved for subsequent verified stages.
+
+Planned final outputs: `CDKL5_Pig_Seizure_Log.xlsx` and matching CSV (Pig, Seizure ID, Date, Onset, Offset, Duration (s), Filepath), plus `Seizure Clips/Pig 17/Pig17_S001_2023-03-02.mp4` (date of onset, no time in filename). MP4/H.264 at real time with native crop proportions and frame rate, original audio, 30 seconds padding each side, top-left pig/seizure ID and top-right updating recording timestamp only. No bottom labels. Only confirmed episodes appear in the final review table.
