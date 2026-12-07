@@ -1,5 +1,6 @@
 """Local, read-only-source seizure export. No third-party Python packages."""
 import csv
+import base64
 import json
 import math
 import os
@@ -170,12 +171,38 @@ def select_segments(g,before,after,ffprobe,root_lookup=None,catalogue=None):
 def filter_escape(path):
     return str(path).replace("\\","\\\\").replace(":","\\:").replace("'","\\'")
 
+def crop_pixels(crop,w,h):
+    if not isinstance(crop,dict) or not all(finite(crop.get(k)) for k in ("x","y","w","h")) or min(crop["x"],crop["y"])<0 or min(crop["w"],crop["h"])<=0 or crop["x"]+crop["w"]>1.000001 or crop["y"]+crop["h"]>1.000001:
+        raise ValueError("Invalid saved crop")
+    x=min(w-2,max(0,int(crop["x"]*w)//2*2));y=min(h-2,max(0,int(crop["y"]*h)//2*2))
+    cw=min(w-x,max(2,int(crop["w"]*w)//2*2));ch=min(h-y,max(2,int(crop["h"]*h)//2*2))
+    return x,y,cw,ch
+
+def preview_frame(bound,crop,root_lookup=None):
+    if not isinstance(bound,dict) or not finite(bound.get("seconds")) or bound["seconds"]<0:
+        raise ValueError("Invalid preview timestamp")
+    relative=bound.get("relative")
+    if not isinstance(relative,str) or not relative:
+        raise ValueError("Missing source recording")
+    root_lookup=root_lookup or (lambda relative:network._find_source(network.SERIES,relative,None))
+    source=root_lookup(relative)
+    ffmpeg,ffprobe=executable("ffmpeg"),executable("ffprobe")
+    info=probe(source,ffprobe)
+    if bound["seconds"]>info["duration"]+.001:
+        raise ValueError("Timestamp falls outside recording")
+    x,y,cw,ch=crop_pixels(crop,info["w"],info["h"])
+    num,den=map(float,info["fps"].split("/"))
+    frame=den/num if num>0 and den>0 else .04
+    seconds=min(bound["seconds"],max(0,info["duration"]-frame))
+    result=subprocess.run([ffmpeg,"-hide_banner","-loglevel","error","-nostdin","-ss",f"{seconds:.6f}","-i",str(source),"-map","0:v:0","-frames:v","1","-vf",f"crop={cw}:{ch}:{x}:{y},scale='min(800,iw)':-2","-an","-c:v","mjpeg","-q:v","2","-f","image2pipe","pipe:1"],stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=90)
+    if result.returncode or not result.stdout:
+        raise RuntimeError("Preview frame unavailable: "+result.stderr.decode("utf-8",errors="replace")[-600:])
+    return {"src":"data:image/jpeg;base64,"+base64.b64encode(result.stdout).decode("ascii"),"duration":info["duration"],"seconds":seconds,"cropPixels":[x,y,cw,ch]}
+
 def render_clip(row, root, settings, ffmpeg, ffprobe):
     g=row["g"];segments=select_segments(g,settings["before"],settings["after"],ffprobe)
     crop=g["crop"];first=segments[0]["info"];w,h=first["w"],first["h"]
-    # H.264 4:2:0 requires even crop dimensions; at most one pixel is rounded down.
-    x=min(w-2,max(0,int(crop["x"]*w)//2*2));y=min(h-2,max(0,int(crop["y"]*h)//2*2))
-    cw=min(w-x,max(2,int(crop["w"]*w)//2*2));ch=min(h-y,max(2,int(crop["h"]*h)//2*2))
+    x,y,cw,ch=crop_pixels(crop,w,h)
     if any((s["info"]["w"],s["info"]["h"],s["info"]["fps"])!=(w,h,first["fps"]) for s in segments):
         raise ValueError("Source dimensions or frame rates differ; cannot preserve native clip characteristics.")
     audio=settings["audio"] and any(s["info"]["audio"] for s in segments)
