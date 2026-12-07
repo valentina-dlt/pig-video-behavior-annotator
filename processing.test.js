@@ -10,3 +10,19 @@ assert.equal(groupMarkers([...a.out,...b.out],60).length,4);
 assert.equal(groupMarkers(a.out,60)[0].markers.length,2);
 assert.equal(stamp("2023-03-02 23-59-00_watched.mp4"),Date.parse("2023-03-02T23:59:00Z"));
 console.log("Grouping, midnight, multiple recordings, pig separation, unresolved timestamp and negative exclusion passed");
+
+const {splitEpisode}=require("./processing.js");
+const original={id:"a",pig:"17",animal:"28",markers:[{id:"a",at:100},{id:"b",at:200},{id:"c",at:300}],status:"confirmed",onset:{at:90},offset:{at:150},crop:{x:.1,y:.2,w:.3,h:.4},cropVerified:true,note:"observed"};
+const snapshot=JSON.stringify(original);
+for(const keep of ["first","second"]){
+ const [a,b]=splitEpisode(original,"b",keep),retained=keep==="first"?a:b,fresh=keep==="first"?b:a;
+ assert.deepEqual([...a.markers,...b.markers],original.markers);
+ assert.equal(a.id,"a");assert.equal(b.id,"b");
+ for(const field of ["animal","onset","offset","crop","note"])assert.deepEqual(retained[field],original[field]);
+ assert.equal(retained.status,"pending");assert.equal(retained.cropVerified,false);
+ assert.equal(retained.splitHistory[0].status,"confirmed");
+ assert.equal(fresh.status,"pending");assert.equal(fresh.onset,null);assert.equal(fresh.offset,null);assert.equal(fresh.crop,null);
+ assert.equal(JSON.stringify(original),snapshot);
+}
+assert.throws(()=>splitEpisode(original,"a"));assert.throws(()=>splitEpisode(original,"missing"));
+console.log("Split preserves all markers and existing edits on selected episode; both require confirmation");
