@@ -201,6 +201,18 @@ class Handler(SimpleHTTPRequestHandler):
             return self.respond(500, {"error": "Cannot read session.json: " + str(exc)})
 
     def do_POST(self):
+        if self.path == "/api/crop-preview":
+            if urlsplit(self.headers.get("Origin", "")).netloc not in ("127.0.0.1:8765", "localhost:8765"):
+                return self.respond(403, {"error":"Only the local annotator can preview"})
+            try:
+                size=int(self.headers.get("Content-Length","0"))
+                if not 0<size<=16384:
+                    return self.respond(413, {"error":"Invalid preview request"})
+                packet=json.loads(self.rfile.read(size))
+                return self.respond(200,seizure_export.preview_frame(packet["bound"],packet["crop"]))
+            except (OSError,ValueError,KeyError,TypeError,RuntimeError,subprocess.TimeoutExpired) as exc:
+                return self.respond(400,{"error":str(exc)})
+
         if self.path == "/api/export":
             if urlsplit(self.headers.get("Origin", "")).netloc not in ("127.0.0.1:8765", "localhost:8765"):
                 return self.respond(403, {"error": "Only the local annotator can export"})
