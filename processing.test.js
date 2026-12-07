@@ -26,3 +26,5 @@ for(const keep of ["first","second"]){
 }
 assert.throws(()=>splitEpisode(original,"a"));assert.throws(()=>splitEpisode(original,"missing"));
 console.log("Split preserves all markers and existing edits on selected episode; both require confirmation");
+
+const {adjacentRecording}=require("./processing.js");const rec=[{base:0,relative:"a"},{base:100,relative:"b"},{base:200,relative:"c"}];assert.equal(adjacentRecording(rec,100,1).relative,"c");assert.equal(adjacentRecording(rec,100,-1).relative,"a");assert.equal(adjacentRecording(rec,200,1),null);assert.throws(()=>adjacentRecording([...rec,{base:200,relative:"d"}],100,1));console.log("Adjacent recording navigation tests passed");
