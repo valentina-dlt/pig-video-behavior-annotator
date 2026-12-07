@@ -306,6 +306,48 @@ def write_sheet(root,rows):
             z.writestr(name,'<?xml version="1.0" encoding="UTF-8"?>'+data)
     return [csv_path,xlsx]
 
+def saved_export_root(data_dir,run_id):
+    if not isinstance(run_id,str) or not re.fullmatch(r"\d{8}-\d{6}-\d{6}",run_id):
+        raise ValueError("Invalid export run")
+    exports=(data_dir/"exports").resolve()
+    root=exports/run_id/"CDKL5 Pig Seizure Review"
+    if not root.is_dir() or root.is_symlink() or root.parent.is_symlink():
+        raise ValueError("Export folder not found")
+    return root
+
+def saved_export_files(root):
+    return sorted(p for p in root.rglob("*") if p.is_file() and not p.is_symlink() and p.suffix.lower() in (".mp4",".xlsx",".csv") and not p.name.endswith(".partial.mp4") and p.resolve().is_relative_to(root.resolve()))
+
+def saved_exports(data_dir):
+    exports=data_dir/"exports"
+    active=snapshot()
+    runs=[]
+    if not exports.is_dir():
+        return runs
+    for folder in sorted(exports.iterdir(),reverse=True):
+        try:
+            root=saved_export_root(data_dir,folder.name)
+            if active.get("state")=="running" and active.get("folder")==str(root):
+                continue
+            files=saved_export_files(root)
+            if files:
+                runs.append({"id":folder.name,"count":len(files),"clips":sum(p.suffix.lower()==".mp4" for p in files),"sheets":sum(p.suffix.lower() in (".xlsx",".csv") for p in files),"url":"/api/export-zip?run="+folder.name})
+        except (OSError,ValueError):
+            continue
+    return runs
+
+def archive_export(data_dir,run_id,output):
+    root=saved_export_root(data_dir,run_id)
+    active=snapshot()
+    if active.get("state")=="running" and active.get("folder")==str(root):
+        raise ValueError("Export is still running")
+    files=saved_export_files(root)
+    if not files:
+        raise ValueError("No saved output files in this export")
+    with zipfile.ZipFile(output,"w",compression=zipfile.ZIP_STORED,allowZip64=True) as z:
+        for path in files:
+            z.write(path,(Path(root.name)/path.relative_to(root)).as_posix())
+
 def start(data_dir,rows,settings):
     with LOCK:
         if STATUS["state"]=="running":
