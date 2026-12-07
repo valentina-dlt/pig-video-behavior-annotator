@@ -145,9 +145,10 @@ $("tabExport").onclick=()=>switchView("export").catch(e=>say(e.message));for(con
 $("runExport").onclick=async()=>{try{await fetchRaw();reconcile();await save();renderExport();if(exportIssues().length)return;const before=Number($("padBefore").value),after=Number($("padAfter").value);if(!Number.isFinite(before)||!Number.isFinite(after)||before<0||after<0||before>300||after>300)return say("Padding must be 0–300 seconds.");$("runExport").disabled=true;await api("/api/export",{revision:db.revision,before,after,labels:$("exportLabels").checked,audio:$("exportAudio").checked,sheet:$("exportSheet").checked,clips:$("exportClips").checked});await pollExport()}catch(e){say(e.message);renderExport()}};
 
 if(typeof ResizeObserver!=="undefined")new ResizeObserver(()=>updateZoom()).observe($("videoStage"));
+$("workspaceSwitch").onchange=async()=>{const chooser=$("workspaceSwitch");if(chooser.value!=="/")return;chooser.disabled=true;document.activeElement?.blur();v.pause();rememberPosition();const locked=[document.querySelector("main"),$("consolidateFilters"),$("episodeControls"),document.querySelector(".header-left nav"),$("updateProcessing")];locked.forEach(el=>el.inert=true);try{await save();if(dirty)throw Error("Unsaved review changes");location.assign("/")}catch(e){chooser.value="/processing.html";say("Could not switch workspace: "+e.message);chooser.disabled=false;locked.forEach(el=>el.inert=false)}};
 $("updateProcessing").onclick=async()=>{
  const button=$("updateProcessing");button.disabled=true;document.activeElement?.blur();rememberPosition();v.pause();
- const locked=[$("workspace"),$("consolidateFilters"),$("episodeControls"),$("reviewView"),$("exportView"),document.querySelector(".header-left nav")];locked.forEach(el=>el.inert=true);
+ const locked=[$("workspaceSwitch"),$("workspace"),$("consolidateFilters"),$("episodeControls"),$("reviewView"),$("exportView"),document.querySelector(".header-left nav")];locked.forEach(el=>el.inert=true);
  try{
   await save();if(dirty)throw Error("Review has unsaved changes; update cancelled.");
   const exportState=await api("/api/export-status");if(exportState.state==="running")throw Error("Wait for the current export to finish before updating.");
