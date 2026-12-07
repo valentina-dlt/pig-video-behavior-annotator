@@ -825,14 +825,14 @@
         grid-template-columns: 1fr;
       }
     }
-  </style>
+  .header-main .workspace-title{margin-right:0}.header-main #workspaceSwitch{font-size:15px;font-weight:650;cursor:pointer;max-width:100%}
+</style>
 </head>
 <body>
   <div class="app">
     <header>
       <div class="header-main">
-        <h1>PiG Annotator</h1>
-        <a href="/processing.html" target="_blank" rel="noopener" style="font-size:13px;white-space:nowrap">Seizure Processing ↗</a>
+        <h1 class="workspace-title"><select id="workspaceSwitch" aria-label="Switch workspace"><option value="/" selected>PiG Annotator</option><option value="/processing.html">Seizure Processing</option></select></h1>
         <span class="autosave-pill" id="autosaveStatus" role="status" aria-live="polite">Autosave on</span>
         <button id="toggleWorklist" type="button" aria-expanded="false" aria-controls="setupPanel">Video setup &amp; worklist ▸</button>
         <button id="toggleToolbar" type="button" aria-expanded="false" aria-controls="sessionToolbar">Show session controls</button>
@@ -2989,6 +2989,31 @@
       }
     }
     document.getElementById("updateFromGithub").addEventListener("click", updateFromGithub);
+    document.getElementById("workspaceSwitch").addEventListener("change", async (event) => {
+      const chooser = event.currentTarget;
+      if (chooser.value !== "/processing.html") return;
+      chooser.disabled = true;
+      document.activeElement?.blur();
+      const app = document.querySelector(".app");
+      app.inert = true;
+      try {
+        if (switchingPig) throw Error("Wait for the pig session to finish loading.");
+        els.video.pause();
+        for (let n=0; diskSaving && n<80; n++) await new Promise(r=>setTimeout(r,100));
+        if (diskSaving) throw Error("A session save is still in progress.");
+        clearTimeout(diskSaveTimer);
+        saveDraft(true);
+        clearTimeout(diskSaveTimer);
+        if (!(await flushDiskSave()) || diskSavedRevision !== diskSaveRevision) throw Error("Current session was not fully saved.");
+        location.assign("/processing.html");
+      } catch (error) {
+        chooser.value = "/";
+        chooser.disabled = false;
+        app.inert = false;
+        alert("Could not switch workspace: " + error.message + "\nYour current session remains open.");
+      }
+    });
+
 
     function saveDraft(force = false) {
       const now = Date.now();
