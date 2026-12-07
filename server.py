@@ -71,6 +71,28 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urlsplit(self.path)
+        if parsed.path == "/api/export-runs":
+            return self.respond(200, {"runs":seizure_export.saved_exports(DATA_DIR)})
+        if parsed.path == "/api/export-zip":
+            run_id=parse_qs(parsed.query).get("run",[""])[0]
+            try:
+                with tempfile.TemporaryFile() as archive:
+                    seizure_export.archive_export(DATA_DIR,run_id,archive)
+                    length=archive.tell()
+                    archive.seek(0)
+                    self.send_response(200)
+                    self.send_header("Content-Type","application/zip")
+                    self.send_header("Content-Disposition",'attachment; filename="CDKL5_Pig_Seizure_Review_'+run_id+'.zip"')
+                    self.send_header("Content-Length",str(length))
+                    self.send_header("Cache-Control","no-store")
+                    self.end_headers()
+                    try:
+                        shutil.copyfileobj(archive,self.wfile,1024*1024)
+                    except (BrokenPipeError,ConnectionResetError):
+                        pass
+                    return
+            except (OSError,ValueError) as exc:
+                return self.respond(400,{"error":str(exc)})
         if parsed.path == "/api/export-status":
             return self.respond(200, seizure_export.snapshot())
         if parsed.path == "/api/export-dependencies":
