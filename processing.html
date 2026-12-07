@@ -105,6 +105,15 @@ main{flex:1;min-height:0;padding:6px 10px 9px}
 @supports(field-sizing:content){#processingHeader #workspaceSwitch{field-sizing:content;width:auto}}
 @media(min-width:901px){#processingHeader{grid-template-columns:max-content minmax(0,1fr);gap:6px 10px}}
 @media(max-width:480px){#processingHeader .header-left{flex-wrap:wrap}}
+
+/* Equal-height notes and decision panels on the desktop workspace. */
+@media(min-width:1001px) and (min-height:600px){
+ .review-sidebar>.notes-panel,.review-sidebar>.decision-panel{flex:1 1 0;min-height:0}
+ .review-sidebar>.decision-panel{display:flex;flex-direction:column;overflow:auto}
+ .decision-panel>textarea{flex:1 1 auto;min-height:44px;height:auto;resize:none}
+ .decision-panel>.row,.decision-panel>label{flex:none}
+ .decision-panel>.row:last-child{margin-top:auto}
+}
 </style>
 <header id="processingHeader"><div class="header-left"><h1 class="workspace-title"><select id="workspaceSwitch" aria-label="Switch workspace"><option value="/">PiG Annotator</option><option value="/processing.html" selected>Seizure Processing</option></select></h1><nav><button id="tabConsolidate" class="active" aria-pressed="true">Consolidate</button><button id="tabReview" aria-pressed="false">Review</button><button id="tabExport" aria-pressed="false">Export</button></nav><span id="status" class="muted" role="status">Loading…</span></div><div class="header-right"><div class="row header-actions"><div id="consolidateFilters" class="row"><label>Pig <select id="pig"><option value="">All</option></select></label><label>Group gap <input id="gap" type="number" min="1" max="1440" value="60" style="width:80px"> min</label><button id="regroup">Regroup</button><button id="refresh">Refresh annotations</button></div><button id="updateProcessing" disabled title="Save review progress and update the annotator from GitHub">Update from GitHub</button></div><div id="episodeControls" class="row header-episode"><div class="row"><button id="prev">Previous</button><select id="jump" aria-label="Go to episode"></select><button id="next">Next</button></div><span id="progress" class="muted"></span></div></div></header>
 <main><div id="notice" role="alert"></div>
