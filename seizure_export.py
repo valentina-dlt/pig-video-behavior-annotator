@@ -96,8 +96,8 @@ def available():
     except RuntimeError as exc:
         return {"available":False,"error":str(exc)}
 
-def run(args, timeout=1800):
-    p=subprocess.run(args,stdout=subprocess.PIPE,stderr=subprocess.PIPE, text=True,timeout=timeout)
+def run(args, timeout=1800, env=None):
+    p=subprocess.run(args,stdout=subprocess.PIPE,stderr=subprocess.PIPE, text=True,timeout=timeout,env=env)
     if p.returncode or (Path(args[0]).name == "ffmpeg" and p.stderr.strip()):
         raise RuntimeError(Path(args[0]).name+": "+p.stderr.strip()[-1800:])
     return p.stdout
@@ -199,6 +199,33 @@ def preview_frame(bound,crop,root_lookup=None):
         raise RuntimeError("Preview frame unavailable: "+result.stderr.decode("utf-8",errors="replace")[-600:])
     return {"src":"data:image/jpeg;base64,"+base64.b64encode(result.stdout).decode("ascii"),"duration":info["duration"],"seconds":seconds,"cropPixels":[x,y,cw,ch]}
 
+def overlay_font():
+    candidates=(
+        "/System/Library/Fonts/Supplemental/Arial.ttf",
+        "/System/Library/Fonts/Helvetica.ttc",
+        "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
+        "/System/Library/Fonts/Supplemental/Verdana.ttf",
+        "/Library/Fonts/Arial.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
+    )
+    for candidate in candidates:
+        if Path(candidate).is_file() and os.access(candidate,os.R_OK):
+            return Path(candidate)
+    raise RuntimeError("No readable overlay font found. A system Arial, Helvetica or DejaVu Sans font is required.")
+
+def overlay_environment(tmp,font):
+    # Standalone macOS FFmpeg may have no compiled-in Fontconfig config.
+    # Keep its configuration and cache isolated to this temporary export.
+    config=tmp/"fonts.conf"
+    cache=tmp/"font-cache";cache.mkdir()
+    config.write_text('<?xml version="1.0"?>\n<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">\n<fontconfig><dir>'+escape(str(font.parent))+'</dir><cachedir>'+escape(str(cache))+'</cachedir></fontconfig>',encoding="utf-8")
+    env=os.environ.copy()
+    env["FONTCONFIG_FILE"]=str(config)
+    env["FONTCONFIG_PATH"]=str(tmp)
+    env.pop("FONTCONFIG_SYSROOT",None)
+    return env
+
 def render_clip(row, root, settings, ffmpeg, ffprobe):
     g=row["g"];segments=select_segments(g,settings["before"],settings["after"],ffprobe)
     crop=g["crop"];first=segments[0]["info"];w,h=first["w"],first["h"]
@@ -208,7 +235,7 @@ def render_clip(row, root, settings, ffmpeg, ffprobe):
     audio=settings["audio"] and any(s["info"]["audio"] for s in segments)
     out=root/row["path"];out.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="pigclip-") as tmp:
-        tmp=Path(tmp);left=tmp/"left.txt";left.write_text(f"Pig {row['pig']} · {row['seq']}",encoding="utf-8")
+        tmp=Path(tmp);font=overlay_font() if settings["labels"] else None;env=overlay_environment(tmp,font) if font else None;left=tmp/"left.txt";left.write_text(f"Pig {row['pig']} · {row['seq']}",encoding="utf-8")
         parts=[]
         for i,s in enumerate(segments):
             part=tmp/f"part{i:03}.mp4";parts.append(part)
@@ -218,7 +245,7 @@ def render_clip(row, root, settings, ffmpeg, ffprobe):
                 epoch=(s["base"]/1000+s["start"])
                 right.write_text("%{pts:gmtime:"+f"{epoch:.3f}"+":%Y-%m-%d %H\\:%M\\:%S}",encoding="utf-8")
                 size=max(12,min(32,cw//32,ch//12))
-                common=f":fontcolor=white:fontsize={size}:box=1:boxcolor=black@0.65:boxborderw=4:y=8"
+                common=f":fontfile=\'{filter_escape(font)}\':fontcolor=white:fontsize={size}:box=1:boxcolor=black@0.65:boxborderw=4:y=8"
                 filters.append("drawtext=textfile='"+filter_escape(left)+"'"+common+":x=8")
                 filters.append("drawtext=textfile='"+filter_escape(right)+"'"+common+":x=w-tw-8")
             cmd=[ffmpeg,"-hide_banner","-loglevel","error","-nostdin","-y","-ss",f"{s['start']:.6f}","-i",str(s["path"])]
@@ -230,7 +257,7 @@ def render_clip(row, root, settings, ffmpeg, ffprobe):
             else:
                 cmd+=["-an"]
             cmd += ["-movflags","+faststart",str(part)]
-            run(cmd)
+            run(cmd,env=env)
         staged=out.with_suffix(".partial.mp4")
         try:
             if len(parts)==1:
