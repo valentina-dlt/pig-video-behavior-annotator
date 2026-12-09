@@ -830,6 +830,29 @@
 .header-main .workspace-title{display:inline-flex;flex:0 0 auto;width:max-content;margin:0}
 .header-main #workspaceSwitch{width:9.2em;min-width:0;max-width:none;padding:4px 7px;white-space:nowrap}
 @supports(field-sizing:content){.header-main #workspaceSwitch{field-sizing:content;width:auto}}
+
+/* Responsive viewport and optional distraction-free playback. */
+@media screen {
+  .layout { max-width:none; width:100%; margin:0; }
+  .setup-panel { max-width:none; }
+  .video-stage { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr); }
+  .video-stage video { min-width:0; min-height:0; object-fit:contain; }
+  @media (min-width:981px) {
+    .layout { grid-template-columns:minmax(0,1fr) clamp(300px,22vw,420px); }
+    .video-stage { height:max(220px,calc(100dvh - var(--review-chrome-height,250px))); }
+  }
+  body.video-focus .app { height:100dvh; min-height:0; display:flex; flex-direction:column; }
+  body.video-focus header { flex:none; }
+  body.video-focus #setupPanel, body.video-focus #sessionToolbar,
+  body.video-focus .side, body.video-focus #toggleWorklist,
+  body.video-focus #toggleToolbar { display:none!important; }
+  body.video-focus .layout { flex:1; min-height:0; display:flex; padding:6px; }
+  body.video-focus .video-panel { flex:1; min-width:0; min-height:0; display:flex; flex-direction:column; overflow:auto; }
+  body.video-focus .video-stage { flex:1 1 0; height:auto; min-height:100px; }
+  body.video-focus .video-stage video { width:100%; height:100%; max-height:100%; }
+  body.video-focus .video-scrubber, body.video-focus .playback-bar { flex:none; }
+  #focusMode { white-space:nowrap; }
+}
 </style>
 </head>
 <body>
@@ -838,6 +861,7 @@
       <div class="header-main">
         <h1 class="workspace-title"><select id="workspaceSwitch" aria-label="Switch workspace"><option value="/" selected>PiG Annotator</option><option value="/processing.html">Seizure Processing</option></select></h1>
         <span class="autosave-pill" id="autosaveStatus" role="status" aria-live="polite">Autosave on</span>
+        <button id="focusMode" type="button" aria-pressed="false" title="Maximize video; Escape returns to normal layout">Focus mode</button>
         <button id="toggleWorklist" type="button" aria-expanded="false" aria-controls="setupPanel">Video setup &amp; worklist ▸</button>
         <button id="toggleToolbar" type="button" aria-expanded="false" aria-controls="sessionToolbar">Show session controls</button>
       </div>
@@ -3586,5 +3610,25 @@
     }, 30000);
     window.addEventListener("beforeunload", () => { if (!switchingPig) saveDraft(true); });
   </script>
+
+<script>
+(() => {
+  const toggle=document.getElementById("focusMode");
+  function setFocus(on) {
+    document.body.classList.toggle("video-focus",on);
+    toggle.setAttribute("aria-pressed",String(on));
+    toggle.textContent=on?"Exit focus mode":"Focus mode";
+    try { localStorage.setItem("pigAnnotatorFocusMode",String(on)); } catch {}
+    requestAnimationFrame(()=>window.dispatchEvent(new Event("resize")));
+  }
+  toggle.addEventListener("click",()=>setFocus(!document.body.classList.contains("video-focus")));
+  document.addEventListener("keydown",e=>{
+    if(e.key==="Escape" && document.body.classList.contains("video-focus")) {
+      e.preventDefault();setFocus(false);
+    }
+  });
+  try { setFocus(localStorage.getItem("pigAnnotatorFocusMode")==="true"); } catch {}
+})();
+</script>
 </body>
 </html>
