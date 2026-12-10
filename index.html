@@ -888,7 +888,8 @@
 <select id="activePig" aria-label="Active pig"><option value="17">Pig 17</option></select>
 <details class="save-menu"><summary id="autosaveStatus" class="autosave-pill" role="status" aria-live="polite">Autosave on</summary><div class="settings-popover save-popover"><div id="compactSavePath">Checking save location…</div><div id="compactSaveTime" class="subtle"></div><button id="saveSession" type="button">Save Now</button><button type="button" id="quickOpenSave">Open in Finder</button></div></details>
 <button id="focusMode" type="button" aria-pressed="false" title="Maximize video; Escape returns to normal layout">Focus mode</button>
-<button id="toggleWorklist" type="button" aria-expanded="false" aria-controls="setupPanel">Recordings ▸</button>
+<button id="toggleWorklist" type="button" aria-expanded="false" aria-controls="setupPanel">Videos ▸</button>
+<button id="updateFromGithub" type="button" title="Safely save this pig and pull the newest GitHub code">Update</button>
 <button id="toggleToolbar" type="button" aria-expanded="false" aria-controls="sessionToolbar">Settings</button>
 </div>
 <div id="sessionToolbar" class="settings-popover" hidden>
@@ -907,11 +908,11 @@
       </div>
       </details>
 <details><summary>Manage animals</summary><label>End of review week <input id="pigWeekEnd" type="datetime-local" value="2023-03-09T05:59:58"></label><button id="addPig" type="button">+ New pig</button></details>
-<details><summary>Advanced · backups, updates &amp; recovery</summary><div class="row"><button id="exportSessionJson" type="button">Export session.json</button><button id="importSessionJson" type="button">Import session / CSV</button><input id="sessionJsonFile" type="file" accept=".json,.csv,application/json,text/csv" multiple hidden><button id="loadSession" type="button">Restore Draft</button><button id="exportCsv" class="primary" type="button">Export CSV</button><button id="exportTrackerCsv" type="button">Export tracker CSV</button><button id="updateFromGithub" type="button" title="Safely save this pig and pull the newest GitHub code">Update from GitHub</button><span id="githubUpdateStatus" class="subtle" role="status" aria-live="polite"></span></div><details><summary>Destructive actions</summary><button id="clearAll" class="danger" type="button">Clear</button></details></details>
+<details><summary>Advanced · backups, updates &amp; recovery</summary><div class="row"><button id="exportSessionJson" type="button">Export session.json</button><button id="importSessionJson" type="button">Import session / CSV</button><input id="sessionJsonFile" type="file" accept=".json,.csv,application/json,text/csv" multiple hidden><button id="loadSession" type="button">Restore Draft</button><button id="exportCsv" class="primary" type="button">Export CSV</button><button id="exportTrackerCsv" type="button">Export tracker CSV</button><span id="githubUpdateStatus" class="subtle" role="status" aria-live="polite"></span></div><details><summary>Destructive actions</summary><button id="clearAll" class="danger" type="button">Clear</button></details></details>
 </div>
 </header>
 <section class="panel setup-panel" id="setupPanel" hidden>
-<div class="menu-heading">Recording browser <button id="closeRecordings" type="button">Close</button></div>
+<div class="menu-heading">Video browser <button id="closeRecordings" type="button">Close</button></div>
 <div class="clip-info"><input id="trackerStartFile" type="hidden" value="/Volumes/Pens 1-12- Litter 2 and 3- Jan 23 onwards/230307-230309/2023-03-09 05-59-58_w.mp4"><input id="trackerDays" type="hidden" value="7">
 <div class="row"><select id="recordingFilter" aria-label="Recording filter"><option value="remaining">Remaining</option><option value="all">All</option><option value="finished">Finished</option></select><button id="toggleFinished" hidden type="button" aria-pressed="false">Show finished</button><span class="subtle" id="trackerSummary">Tracker empty.</span></div>
 <div class="tracker-progress" aria-hidden="true"><div id="trackerProgressBar"></div></div>
@@ -1126,7 +1127,7 @@
     function setWorklistExpanded(expanded) {
       setupPanel.hidden = !expanded;
       worklistToggle.setAttribute("aria-expanded", String(expanded));
-      worklistToggle.textContent = expanded ? "Recordings ▾" : "Recordings ▸";
+      worklistToggle.textContent = expanded ? "Videos ▾" : "Videos ▸";
     }
     worklistToggle.addEventListener("click", () => setWorklistExpanded(setupPanel.hidden));
 
