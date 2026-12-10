@@ -8,8 +8,9 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-LOG = ROOT / "session_data" / "updater.log"
-STATUS = ROOT / "session_data" / "update-status.json"
+DATA_DIR = Path(os.environ.get("PIG_ANNOTATOR_DATA_DIR", str(ROOT / "session_data")))
+LOG = DATA_DIR / "updater.log"
+STATUS = DATA_DIR / "update-status.json"
 def report(state, message):
     import json
     STATUS.parent.mkdir(exist_ok=True)
