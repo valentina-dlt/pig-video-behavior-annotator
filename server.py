@@ -99,13 +99,13 @@ class Handler(SimpleHTTPRequestHandler):
             self.end_headers()
             return
         if parsed.path == "/api/workspace":
-            return self.respond(200, {"data_dir":str(DATA_DIR), "project_dir":str(PROJECT_DIR), "configured":WORKSPACE_CONFIG.exists(), "reviewer":REVIEWER, "scope":WORKSPACE_SCOPE, "needs_setup":NEEDS_SETUP, "workspace_root":WORKSPACE_SETTINGS.get("workspace_root",str(DATA_DIR))})
+            return self.respond(200, {"data_dir":str(DATA_DIR), "project_dir":str(PROJECT_DIR), "configured":WORKSPACE_CONFIG.exists(), "reviewer":REVIEWER, "scope":WORKSPACE_SCOPE, "needs_setup":NEEDS_SETUP, "suggested_root":str(Path.home()/"Documents"/"PiG-Annotator-Workspace"), "isolate_cache":WORKSPACE_SETTINGS.get("isolate_cache",False), "workspace_root":WORKSPACE_SETTINGS.get("workspace_root",str(DATA_DIR))})
         if parsed.path == "/api/export-file":
             try:
                 args = parse_qs(parsed.query)
                 root = seizure_export.saved_export_root(DATA_DIR,args.get("run",[""])[0])
                 path = (root / args.get("file",[""])[0]).resolve()
-                if path not in seizure_export.saved_export_files(root):
+                if path not in [p.resolve() for p in seizure_export.saved_export_files(root)]:
                     return self.respond(404, {"error":"Export file not found"})
                 with path.open("rb") as handle:
                     self.send_response(200)
@@ -221,8 +221,8 @@ class Handler(SimpleHTTPRequestHandler):
             body = ('<!doctype html><meta charset="utf-8"><title>Pig ' + escape(pig) +
                     ' files</title><h1>Pig ' + escape(pig) +
                     ' — saved session files</h1><ul>' + ''.join(entries) +
-                    '</ul><p>Click to download. Local files are stored in session_data/pig_' +
-                    escape(pig) + '/</p>').encode("utf-8")
+                    '</ul><p>Click to download. Local files are stored in ' +
+                    escape(str(session_path.parent)) + '</p>').encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
@@ -271,6 +271,14 @@ class Handler(SimpleHTTPRequestHandler):
         global WORKSPACE_SWITCHING
         if WORKSPACE_SWITCHING:
             return self.respond(409,{"error":"Workspace changing; reload after restart"})
+        if self.path == "/api/workspace-picker":
+            if urlsplit(self.headers.get("Origin","")).netloc not in ("127.0.0.1:8765","localhost:8765"):
+                return self.respond(403,{"error":"Local application only"})
+            try:
+                result=subprocess.run(["/usr/bin/osascript","-e","POSIX path of (choose folder with prompt \"Choose a local research workspace folder\")"],capture_output=True,text=True,timeout=120)
+                return self.respond(200,{"path":result.stdout.strip() if result.returncode==0 else ""})
+            except (OSError,subprocess.SubprocessError) as exc:
+                return self.respond(400,{"error":str(exc)})
         if self.path == "/api/workspace-config":
             if urlsplit(self.headers.get("Origin","")).netloc not in ("127.0.0.1:8765","localhost:8765"):
                 return self.respond(403,{"error":"Local application only"})
@@ -308,7 +316,7 @@ class Handler(SimpleHTTPRequestHandler):
                         raise ValueError("Reviewer workspace not found")
                 else:
                     raise ValueError("Choose Create, Open or Legacy")
-                settings={"data_dir":str(target),"workspace_root":str(root),"reviewer":reviewer}
+                settings={"data_dir":str(target),"workspace_root":str(root),"reviewer":reviewer,"isolate_cache":bool(reviewer or target!=DATA_DIR or WORKSPACE_SETTINGS.get("isolate_cache")),"scope_required":True}
                 WORKSPACE_SWITCHING=True
                 try:
                     atomic_write(WORKSPACE_CONFIG,json.dumps(settings,indent=2).encode())
@@ -324,7 +332,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             except (ValueError,KeyError,TypeError,OSError) as exc:
                 return self.respond(400,{"error":str(exc)})
-        if (REVIEWER or self.headers.get("X-Pig-Workspace")) and self.headers.get("X-Pig-Workspace") != WORKSPACE_SCOPE:
+        if (REVIEWER or WORKSPACE_SETTINGS.get("scope_required") or self.headers.get("X-Pig-Workspace")) and self.headers.get("X-Pig-Workspace") != WORKSPACE_SCOPE:
             return self.respond(409,{"error":"Workspace changed. Reload this tab before saving."})
         if self.path == "/api/open-workspace":
             if urlsplit(self.headers.get("Origin","")).netloc not in ("127.0.0.1:8765","localhost:8765"):
@@ -488,6 +496,8 @@ if __name__ == "__main__":
     # Install a user-scoped launchd task (no root access, stored passwords,
     # modification of video files, or change to university network settings).
     try:
+        if REVIEWER or NEEDS_SETUP:
+            raise OSError("University-specific auto-mount skipped for new workspace")
         result = subprocess.run(
             [sys.executable, str(PROJECT_DIR / "autoconnect_cmvm.py"), "--install"],
             capture_output=True, text=True, timeout=18, check=False
