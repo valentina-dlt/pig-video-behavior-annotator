@@ -38,6 +38,10 @@ def workspace_path():
 DATA_DIR = workspace_path()
 WORKSPACE_SETTINGS = json.loads(WORKSPACE_CONFIG.read_text(encoding="utf-8")) if WORKSPACE_CONFIG.exists() else {}
 REVIEWER = WORKSPACE_SETTINGS.get("reviewer", "")
+VIDEO_LIBRARY = WORKSPACE_SETTINGS.get("video_root", "")
+if VIDEO_LIBRARY:
+    network_video_stream.CONFIGURED_ROOT = Path(VIDEO_LIBRARY)
+    network_video_stream.SERIES = Path(VIDEO_LIBRARY).name
 WORKSPACE_SCOPE = hashlib.sha256(str(DATA_DIR).encode()).hexdigest()[:24]
 NEEDS_SETUP = not WORKSPACE_CONFIG.exists() and not DATA_DIR.exists()
 WORKSPACE_SWITCHING = False
@@ -99,7 +103,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.end_headers()
             return
         if parsed.path == "/api/workspace":
-            return self.respond(200, {"data_dir":str(DATA_DIR), "project_dir":str(PROJECT_DIR), "configured":WORKSPACE_CONFIG.exists(), "reviewer":REVIEWER, "scope":WORKSPACE_SCOPE, "needs_setup":NEEDS_SETUP, "suggested_root":str(Path.home()/"Documents"/"PiG-Annotator-Workspace"), "isolate_cache":WORKSPACE_SETTINGS.get("isolate_cache",False), "workspace_root":WORKSPACE_SETTINGS.get("workspace_root",str(DATA_DIR))})
+            return self.respond(200, {"data_dir":str(DATA_DIR), "project_dir":str(PROJECT_DIR), "configured":WORKSPACE_CONFIG.exists(), "reviewer":REVIEWER, "video_root":VIDEO_LIBRARY, "series":network_video_stream.SERIES, "scope":WORKSPACE_SCOPE, "needs_setup":NEEDS_SETUP, "suggested_root":str(Path.home()/"Documents"/"PiG-Annotator-Workspace"), "isolate_cache":WORKSPACE_SETTINGS.get("isolate_cache",False), "workspace_root":WORKSPACE_SETTINGS.get("workspace_root",str(DATA_DIR))})
         if parsed.path == "/api/export-file":
             try:
                 args = parse_qs(parsed.query)
@@ -297,6 +301,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if seizure_export.snapshot().get("state")=="running":
                     raise ValueError("Finish the active export before changing workspaces")
                 reviewer=str(packet.get("reviewer","")).strip()
+                video_root=""
                 if mode=="legacy":
                     if not root.is_dir() or not (any(root.glob("pig_*/session.json")) or (root/"session.json").is_file()):
                         raise ValueError("Select an existing session_data folder")
@@ -310,13 +315,21 @@ class Handler(SimpleHTTPRequestHandler):
                         raise ValueError("Invalid reviewer directory")
                     if mode=="create":
                         if target.exists(): raise ValueError("Reviewer already exists; choose Open instead")
+                        source=Path(str(packet.get("video_root",""))).expanduser()
+                        if not source.is_absolute() or not source.is_dir() or source == Path("/"):
+                            raise ValueError("Select an existing video source directory")
+                        video_root=str(source.resolve())
+                        if source.resolve()==target or target.is_relative_to(source.resolve()):
+                            raise ValueError("Keep the research workspace outside the source video folder")
                         target.mkdir(parents=True,exist_ok=False)
-                        atomic_write(target/"reviewer.json",json.dumps({"reviewer":reviewer}).encode())
+                        atomic_write(target/"reviewer.json",json.dumps({"reviewer":reviewer,"video_root":video_root}).encode())
                     elif not (target/"reviewer.json").is_file():
                         raise ValueError("Reviewer workspace not found")
+                    else:
+                        video_root=json.loads((target/"reviewer.json").read_text(encoding="utf-8")).get("video_root","")
                 else:
                     raise ValueError("Choose Create, Open or Legacy")
-                settings={"data_dir":str(target),"workspace_root":str(root),"reviewer":reviewer,"isolate_cache":bool(reviewer or target!=DATA_DIR or WORKSPACE_SETTINGS.get("isolate_cache")),"scope_required":True}
+                settings={"data_dir":str(target),"workspace_root":str(root),"reviewer":reviewer,"video_root":video_root,"isolate_cache":bool(reviewer or target!=DATA_DIR or WORKSPACE_SETTINGS.get("isolate_cache")),"scope_required":True}
                 WORKSPACE_SWITCHING=True
                 try:
                     atomic_write(WORKSPACE_CONFIG,json.dumps(settings,indent=2).encode())
