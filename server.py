@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Local-only PiG Annotator server with durable session and CSV autosaving."""
 import csv
+import hashlib
+import signal
+import threading
 import io
 import json
 import os
@@ -33,6 +36,12 @@ def workspace_path():
     return PROJECT_DIR / "session_data"
 
 DATA_DIR = workspace_path()
+WORKSPACE_SETTINGS = json.loads(WORKSPACE_CONFIG.read_text(encoding="utf-8")) if WORKSPACE_CONFIG.exists() else {}
+REVIEWER = WORKSPACE_SETTINGS.get("reviewer", "")
+WORKSPACE_SCOPE = hashlib.sha256(str(DATA_DIR).encode()).hexdigest()[:24]
+NEEDS_SETUP = not WORKSPACE_CONFIG.exists() and not DATA_DIR.exists()
+WORKSPACE_SWITCHING = False
+
 def paths_for(pig):
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", pig):
         raise ValueError("Invalid pig number")
@@ -84,8 +93,13 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urlsplit(self.path)
+        if parsed.path in ("/","/index.html","/processing.html") and NEEDS_SETUP:
+            self.send_response(302)
+            self.send_header("Location","/workspace.html")
+            self.end_headers()
+            return
         if parsed.path == "/api/workspace":
-            return self.respond(200, {"data_dir":str(DATA_DIR), "project_dir":str(PROJECT_DIR), "configured":WORKSPACE_CONFIG.exists()})
+            return self.respond(200, {"data_dir":str(DATA_DIR), "project_dir":str(PROJECT_DIR), "configured":WORKSPACE_CONFIG.exists(), "reviewer":REVIEWER, "scope":WORKSPACE_SCOPE, "needs_setup":NEEDS_SETUP, "workspace_root":WORKSPACE_SETTINGS.get("workspace_root",str(DATA_DIR))})
         if parsed.path == "/api/export-file":
             try:
                 args = parse_qs(parsed.query)
@@ -254,6 +268,64 @@ class Handler(SimpleHTTPRequestHandler):
             return self.respond(500, {"error": "Cannot read session.json: " + str(exc)})
 
     def do_POST(self):
+        global WORKSPACE_SWITCHING
+        if WORKSPACE_SWITCHING:
+            return self.respond(409,{"error":"Workspace changing; reload after restart"})
+        if self.path == "/api/workspace-config":
+            if urlsplit(self.headers.get("Origin","")).netloc not in ("127.0.0.1:8765","localhost:8765"):
+                return self.respond(403,{"error":"Local application only"})
+            try:
+                size=int(self.headers.get("Content-Length","0"))
+                if not 0 < size <= 8192: raise ValueError("Invalid setup request")
+                packet=json.loads(self.rfile.read(size))
+                mode=packet.get("mode")
+                root=Path(str(packet.get("root",""))).expanduser()
+                if not root.is_absolute(): raise ValueError("Enter an absolute local workspace folder")
+                root=root.resolve()
+                if root == Path("/Volumes") or Path("/Volumes") in root.parents:
+                    raise ValueError("Research data must be stored locally, not on the video mount")
+                if root == Path.home() or root == Path("/") or root == PROJECT_DIR:
+                    raise ValueError("Choose a dedicated research folder")
+                if seizure_export.snapshot().get("state")=="running":
+                    raise ValueError("Finish the active export before changing workspaces")
+                reviewer=str(packet.get("reviewer","")).strip()
+                if mode=="legacy":
+                    if not root.is_dir() or not (any(root.glob("pig_*/session.json")) or (root/"session.json").is_file()):
+                        raise ValueError("Select an existing session_data folder")
+                    target=root
+                    reviewer=""
+                elif mode in ("create","open"):
+                    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}",reviewer):
+                        raise ValueError("Reviewer ID must use letters, numbers, underscore or hyphen")
+                    target=(root/"reviewers"/reviewer).resolve()
+                    if root not in target.parents:
+                        raise ValueError("Invalid reviewer directory")
+                    if mode=="create":
+                        if target.exists(): raise ValueError("Reviewer already exists; choose Open instead")
+                        target.mkdir(parents=True,exist_ok=False)
+                        atomic_write(target/"reviewer.json",json.dumps({"reviewer":reviewer}).encode())
+                    elif not (target/"reviewer.json").is_file():
+                        raise ValueError("Reviewer workspace not found")
+                else:
+                    raise ValueError("Choose Create, Open or Legacy")
+                settings={"data_dir":str(target),"workspace_root":str(root),"reviewer":reviewer}
+                WORKSPACE_SWITCHING=True
+                try:
+                    atomic_write(WORKSPACE_CONFIG,json.dumps(settings,indent=2).encode())
+                except Exception:
+                    WORKSPACE_SWITCHING=False
+                    raise
+                self.respond(200,{"restarting":True,"data_dir":str(target)})
+                def restart():
+                    time.sleep(0.8)
+                    subprocess.Popen([sys.executable,"-c","import time,os,sys;time.sleep(1.5);os.execv(sys.argv[1],sys.argv[1:])",sys.executable,str(PROJECT_DIR/"server.py")],cwd=str(PROJECT_DIR),start_new_session=True)
+                    os.kill(os.getpid(),signal.SIGTERM)
+                threading.Thread(target=restart,daemon=True).start()
+                return
+            except (ValueError,KeyError,TypeError,OSError) as exc:
+                return self.respond(400,{"error":str(exc)})
+        if (REVIEWER or self.headers.get("X-Pig-Workspace")) and self.headers.get("X-Pig-Workspace") != WORKSPACE_SCOPE:
+            return self.respond(409,{"error":"Workspace changed. Reload this tab before saving."})
         if self.path == "/api/open-workspace":
             if urlsplit(self.headers.get("Origin","")).netloc not in ("127.0.0.1:8765","localhost:8765"):
                 return self.respond(403, {"error":"Local app only"})
