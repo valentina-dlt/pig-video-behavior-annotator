@@ -895,7 +895,7 @@
 </div>
 <div id="sessionToolbar" class="settings-popover" hidden>
 <div class="menu-heading">Settings <button type="button" id="closeSettings">Close</button></div>
-<details open><summary>Workspace</summary><div id="workspaceLocation" style="font-size:12px;overflow-wrap:anywhere;padding:4px 10px"><span id="workspacePath">Checking save location…</span> <button id="openWorkspace" type="button">Open save folder</button></div><button id="openPigFolder" type="button">View pig files</button></details>
+<details open><summary>Workspace</summary><div id="workspaceLocation" style="font-size:12px;overflow-wrap:anywhere;padding:4px 10px"><span id="workspacePath">Checking save location…</span> <button id="openWorkspace" type="button">Open save folder</button></div><button id="openPigFolder" type="button">View pig files</button><button id="changeWorkspace" type="button">Create / open workspace</button><div id="reviewerIdentity" class="subtle"></div></details>
 <details><summary>Video library</summary><div class="video-toolbar">
         <div class="file-zone" id="dropZone">
           <strong>Load the one-week video set</strong>
@@ -1115,10 +1115,11 @@
     </main>
   </div>
 
-  <script>
+  <script src="workspace.js?v=1"></script>
+<script>
     let VIDEO_ROOT = "/Volumes/Pens 1-12- Litter 2 and 3- Jan 23 onwards/";
     let TRACKER_START_FILE = `${VIDEO_ROOT}230307-230309/2023-03-09 05-59-58_w.mp4`;
-    const FOLDER_DB_NAME = "pig-video-annotator";
+    const FOLDER_DB_NAME = pigWorkspaceKey("pig-video-annotator");
     const FOLDER_STORE_NAME = "folder-handles";
     let FOLDER_HANDLE_KEY = "videos-up-to-10-march";
     const PLAYBACK_RATES = [0.25, 0.5, 1, 1.5, 2, 3, 4, 6, 8, 12, 16];
@@ -1223,10 +1224,10 @@
       dropZone: document.getElementById("dropZone")
     };
 
-    let activePig = localStorage.getItem("pigLastActiveAnimal") || "17";
+    let activePig = localStorage.getItem(pigWorkspaceKey("pigLastActiveAnimal")) || (pigWorkspace.reviewer ? "1" : "17");
     let switchingPig = false;
-    const pigDraftKey = () => "pigVideoAnnotatorDraft-" + activePig;
-    const pigFinishedKey = () => "pigVideoTrackerFinished-" + activePig;
+    const pigDraftKey = () => pigWorkspaceKey("pigVideoAnnotatorDraft-" + activePig);
+    const pigFinishedKey = () => pigWorkspaceKey("pigVideoTrackerFinished-" + activePig);
     function updatePigPaths() {
       FOLDER_HANDLE_KEY = "video-folder-pig-" + activePig;
       const end = new Date(els.pigWeekEnd.value);
@@ -1611,7 +1612,7 @@
         video_file: state.videoName,
         video_size_bytes: state.videoSize,
         video_duration_seconds: state.duration ? state.duration.toFixed(3) : "",
-        reviewer: els.reviewer.value.trim(),
+        reviewer: pigWorkspace.reviewer || els.reviewer.value.trim(),
         animal_id: els.animalId.value.trim(),
         pig_id: els.pigId.value.trim(),
         age_at_event: els.ageAtEvent.value.trim(),
@@ -2254,7 +2255,7 @@
     }
 
     async function restoreRememberedFolder() {
-      if (activePig === "17" || activePig === "28") {
+      if (!pigWorkspace.reviewer && (activePig === "17" || activePig === "28")) {
         try {
           els.status.textContent = "Finding the reconnected university network share…";
           if (await restoreServerNetworkFolder()) return;
@@ -2299,7 +2300,7 @@
     async function loadPresetWeek() {
       els.loadPresetWeek.disabled = true;
       try {
-        if (activePig === "17" || activePig === "28") {
+        if (!pigWorkspace.reviewer && (activePig === "17" || activePig === "28")) {
           update("Refreshing the university network video catalogue…");
           await restoreServerNetworkFolder(true);
         } else {
@@ -2949,7 +2950,7 @@
       const response = await fetch("/api/pigs", {cache:"no-store"});
       if (!response.ok) throw Error("Could not load pig list");
       const data = await response.json();
-      const pigs = Array.from(new Set(["17","28",...(data.pigs || [])]));
+      const pigs = Array.from(new Set([...(pigWorkspace.reviewer ? [] : ["17","28"]),...(data.pigs || [])]));
       if (!pigs.includes(activePig)) pigs.push(activePig);
       els.activePig.innerHTML = "";
       for (const pig of pigs.sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}))) {
@@ -2976,9 +2977,9 @@
       switchingPig = true;
       try {
         activePig = pig;
-        localStorage.setItem("pigLastActiveAnimal", pig);
+        localStorage.setItem(pigWorkspaceKey("pigLastActiveAnimal"), pig);
         VIDEO_ROOT = "/Volumes/Pens 1-12- Litter 2 and 3- Jan 23 onwards/";
-        els.pigWeekEnd.value = pig === "28" ? "2023-02-18T23:59" : "2023-03-09T05:59";
+        els.pigWeekEnd.value = pigWorkspace.reviewer ? new Date().toISOString().slice(0,10)+"T23:59" : pig === "28" ? "2023-02-18T23:59" : "2023-03-09T05:59";
         clearPigView();
         const cached = getDraft();
         if (cached) loadDraft(true);
@@ -3016,7 +3017,7 @@
       const button = document.getElementById("updateFromGithub");
       const status = document.getElementById("githubUpdateStatus");
       button.disabled = true;
-      status.textContent = "Saving current pig...";
+      status.textContent = "Saving current pig..."; setAutosaveStatus("Saving current pig…");
       try {
         // Never update while a disk save is in flight.
         if (diskSaving) throw new Error("A session save is in progress. Try again after it completes.");
@@ -3037,7 +3038,7 @@
             const state = await check.json();
             if (check.ok) {
               failures = 0;
-              status.textContent = state.message || state.state;
+              status.textContent = state.message || state.state; setAutosaveStatus(state.message || state.state);
               if (state.state === "error") throw new Error(state.message);
               if (state.state === "current") return;
               if (state.state === "updated") {
@@ -3118,7 +3119,7 @@
       }
       Object.assign(state, draft.state || {});
       let checkpoint = null;
-      try { checkpoint = JSON.parse(localStorage.getItem("pigWatchPosition-" + activePig) || "null"); } catch (_) {}
+      try { checkpoint = JSON.parse(localStorage.getItem(pigWorkspaceKey("pigWatchPosition-" + activePig)) || "null"); } catch (_) {}
       resumeVideo = checkpoint && typeof checkpoint.id === "string"
         ? checkpoint : draft.watchPosition && typeof draft.watchPosition.id === "string"
           ? draft.watchPosition : null;
@@ -3136,7 +3137,7 @@
       els.commonFolder.value = draft.fields?.common_video_folder || VIDEO_ROOT;
       els.trackerStartFile.value = TRACKER_START_FILE;
       els.trackerDays.value = "7";
-      els.reviewer.value = draft.fields?.reviewer || "";
+      els.reviewer.value = pigWorkspace.reviewer || draft.fields?.reviewer || "";
       els.animalId.value = "Pig " + activePig;
       els.pigId.value = activePig;
       els.ageAtEvent.value = draft.fields?.age_at_event || "";
@@ -3194,11 +3195,11 @@
       els.trackerStartFile.value = TRACKER_START_FILE;
       els.trackerDays.value = "7";
       localStorage.removeItem(pigDraftKey());
-      localStorage.removeItem("pigVideoTrackerWatched");
+      localStorage.removeItem(pigWorkspaceKey("pigVideoTrackerWatched"));
       localStorage.removeItem(pigFinishedKey());
       setAutosaveStatus("Autosave cleared");
       update("Cleared.");
-      localStorage.removeItem("pigVideoAnnotatorDraft");
+      localStorage.removeItem(pigWorkspaceKey("pigVideoAnnotatorDraft"));
       setAutosaveStatus("Autosave cleared");
     }
 
@@ -3357,7 +3358,7 @@
       updatePlayPauseButton();
       if (!isVideoLoading && loadedVideoId && Number.isFinite(els.video.currentTime)) {
         currentWatchPosition = {id: loadedVideoId, seconds: els.video.currentTime};
-        localStorage.setItem("pigWatchPosition-" + activePig, JSON.stringify(currentWatchPosition));
+        localStorage.setItem(pigWorkspaceKey("pigWatchPosition-" + activePig), JSON.stringify(currentWatchPosition));
         saveDraft(true);
       }
     });
@@ -3375,7 +3376,7 @@
       // happen at most once every 2 seconds to avoid distracting redraws.
       // Resume checkpoints are separate and do not depend on UI refreshes.
       if (currentWatchPosition && now - lastPositionLocalSaveAt >= 5000) {
-        localStorage.setItem("pigWatchPosition-" + activePig, JSON.stringify(currentWatchPosition));
+        localStorage.setItem(pigWorkspaceKey("pigWatchPosition-" + activePig), JSON.stringify(currentWatchPosition));
         lastPositionLocalSaveAt = now;
       }
       if (now - lastPlaybackUiAt < 2000) return;
@@ -3448,6 +3449,8 @@
     });
     document.getElementById("printKey").addEventListener("click", () => window.print());
     els.detectionTags.addEventListener("change", updateTagSummary);
+    document.getElementById("reviewerIdentity").textContent=pigWorkspace.reviewer ? "Reviewer: "+pigWorkspace.reviewer : "Existing workspace (legacy sessions)";
+    document.getElementById("changeWorkspace").addEventListener("click", async()=>{try{els.video.pause(); if(diskSaving)throw Error("Save in progress. Try again.");saveDraft(true);clearTimeout(diskSaveTimer);if(!await flushDiskSave())throw Error("Save failed; workspace not changed.");switchingPig=true;location.assign("/workspace.html");}catch(e){alert(e.message)}});
     document.getElementById("saveSession").addEventListener("click", () => {
       saveDraft(true);
       flushDiskSave();
@@ -3614,6 +3617,7 @@
     applyAudioSettings();
     updatePlayPauseButton();
     updateTagSummary();
+    if (pigWorkspace.reviewer) { els.reviewer.value=pigWorkspace.reviewer; els.reviewer.readOnly=true; if(!getDraft()) { els.pigWeekEnd.value=new Date().toISOString().slice(0,10)+"T23:59"; } }
     updatePigPaths();
     if (getDraft()) loadDraft(true);
     listPigs().catch(err => setAutosaveStatus(err.message));
@@ -3636,7 +3640,7 @@
     // Do not touch a successfully loaded recording or the saved review data.
     let backgroundReconnectBusy = false;
     window.setInterval(async () => {
-      if (!["17","28"].includes(activePig) || loadedVideoId ||
+      if (pigWorkspace.reviewer || !["17","28"].includes(activePig) || loadedVideoId ||
           isVideoLoading || switchingPig || backgroundReconnectBusy) return;
       backgroundReconnectBusy = true;
       try {
