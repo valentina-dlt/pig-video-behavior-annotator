@@ -19,7 +19,20 @@ import network_video_stream
 import seizure_export
 
 PROJECT_DIR = Path(__file__).resolve().parent
-DATA_DIR = PROJECT_DIR / "session_data"
+# Machine-local workspace selection, independent of the code checkout.
+WORKSPACE_CONFIG = Path.home() / "Library" / "Application Support" / "PiG Annotator" / "workspace.json"
+def workspace_path():
+    if WORKSPACE_CONFIG.exists():
+        value = json.loads(WORKSPACE_CONFIG.read_text(encoding="utf-8"))["data_dir"]
+        path = Path(value).expanduser().resolve()
+        if not path.is_dir():
+            raise RuntimeError("Configured workspace is unavailable: " + str(path))
+        if path == Path("/Volumes") or Path("/Volumes") in path.parents:
+            raise RuntimeError("Workspace must be on local storage")
+        return path
+    return PROJECT_DIR / "session_data"
+
+DATA_DIR = workspace_path()
 def paths_for(pig):
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", pig):
         raise ValueError("Invalid pig number")
@@ -71,6 +84,24 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urlsplit(self.path)
+        if parsed.path == "/api/workspace":
+            return self.respond(200, {"data_dir":str(DATA_DIR), "project_dir":str(PROJECT_DIR), "configured":WORKSPACE_CONFIG.exists()})
+        if parsed.path == "/api/export-file":
+            try:
+                args = parse_qs(parsed.query)
+                root = seizure_export.saved_export_root(DATA_DIR,args.get("run",[""])[0])
+                path = (root / args.get("file",[""])[0]).resolve()
+                if path not in seizure_export.saved_export_files(root):
+                    return self.respond(404, {"error":"Export file not found"})
+                with path.open("rb") as handle:
+                    self.send_response(200)
+                    self.send_header("Content-Type","application/octet-stream")
+                    self.send_header("Content-Length",str(path.stat().st_size))
+                    self.end_headers()
+                    shutil.copyfileobj(handle,self.wfile,1024*1024)
+                return
+            except (OSError,ValueError) as exc:
+                return self.respond(400, {"error":str(exc)})
         if parsed.path == "/api/export-runs":
             return self.respond(200, {"runs":seizure_export.saved_exports(DATA_DIR)})
         if parsed.path == "/api/export-zip":
@@ -223,6 +254,14 @@ class Handler(SimpleHTTPRequestHandler):
             return self.respond(500, {"error": "Cannot read session.json: " + str(exc)})
 
     def do_POST(self):
+        if self.path == "/api/open-workspace":
+            if urlsplit(self.headers.get("Origin","")).netloc not in ("127.0.0.1:8765","localhost:8765"):
+                return self.respond(403, {"error":"Local app only"})
+            try:
+                subprocess.run(["/usr/bin/open",str(DATA_DIR)],check=True,timeout=10)
+                return self.respond(200, {"opened":True})
+            except (OSError,subprocess.SubprocessError) as exc:
+                return self.respond(400, {"error":str(exc)})
         if self.path == "/api/crop-preview":
             if urlsplit(self.headers.get("Origin", "")).netloc not in ("127.0.0.1:8765", "localhost:8765"):
                 return self.respond(403, {"error":"Only the local annotator can preview"})
@@ -332,7 +371,7 @@ class Handler(SimpleHTTPRequestHandler):
                 DATA_DIR.mkdir(parents=True, exist_ok=True)
                 STATUS.write_text(json.dumps({"state":"running","message":"Starting update","updated":time.time()}))
                 subprocess.Popen([sys.executable, str(PROJECT_DIR / "update_from_github.py"), str(os.getpid())],
-                                 cwd=str(PROJECT_DIR), start_new_session=True,
+                                 cwd=str(PROJECT_DIR), env={**os.environ,"PIG_ANNOTATOR_DATA_DIR":str(DATA_DIR)}, start_new_session=True,
                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 return self.respond(202, {"started":True})
             except (OSError, ValueError) as exc:
