@@ -44,8 +44,8 @@ function say(s){$("notice").textContent=s||""}
 function status(s){$("status").textContent=s}
 function opt(select,label,value){const o=document.createElement("option");o.textContent=label;o.value=value;select.append(o)}
 const POSITION_KEY="pig-processing-position-v1",CROP_UNDO_KEY="pig-processing-crop-undo-v1";
-function readLocal(key){try{return JSON.parse(localStorage.getItem(key)||"null")}catch{return null}}
-function writeLocal(key,value){try{localStorage.setItem(key,JSON.stringify(value))}catch{}}
+function readLocal(key){try{return JSON.parse(localStorage.getItem(pigWorkspaceKey(key))||"null")}catch{return null}}
+function writeLocal(key,value){try{localStorage.setItem(pigWorkspaceKey(key),JSON.stringify(value))}catch{}}
 function rememberPosition(){writeLocal(POSITION_KEY,{id:active,pig:$("pig").value,view})}
 function current(){return db.groups.find(g=>g.id===active)}
 function visible(){return db.groups.filter(g=>!$("pig").value||g.pig===$("pig").value)}
