@@ -1117,7 +1117,7 @@
 
   <script src="workspace.js?v=1"></script>
 <script>
-    let VIDEO_ROOT = "/Volumes/Pens 1-12- Litter 2 and 3- Jan 23 onwards/";
+    let VIDEO_ROOT = pigWorkspace.video_root ? pigWorkspace.video_root.replace(/\/$/,"") + "/" : "/Volumes/Pens 1-12- Litter 2 and 3- Jan 23 onwards/";
     let TRACKER_START_FILE = `${VIDEO_ROOT}230307-230309/2023-03-09 05-59-58_w.mp4`;
     const FOLDER_DB_NAME = pigWorkspaceKey("pig-video-annotator");
     const FOLDER_STORE_NAME = "folder-handles";
@@ -2134,8 +2134,8 @@
     // The browser's saved FileSystemHandles are not used for this library:
     // those handles can point to a missing mount after moving between networks.
     async function restoreServerNetworkFolder(forceRescan = false) {
-      if (activePig !== "17" && activePig !== "28") return false;
-      const rootName = "Pens 1-12- Litter 2 and 3- Jan 23 onwards";
+      if (!pigWorkspace.video_root && activePig !== "17" && activePig !== "28") return false;
+      const rootName = pigWorkspace.series || "Pens 1-12- Litter 2 and 3- Jan 23 onwards";
       const rootResponse = await fetch("/api/network-folder?root=" +
         encodeURIComponent(rootName), {cache:"no-store"});
       const rootStatus = await rootResponse.json();
@@ -2145,7 +2145,7 @@
         root:rootName, mountedPath:rootStatus.mount, pig:activePig
       });
 
-      const rootLabel = "/Volumes/" + rootName + "/";
+      const rootLabel = pigWorkspace.video_root ? pigWorkspace.video_root.replace(/\/$/,"") + "/" : "/Volumes/" + rootName + "/";
       const {start, endExclusive} = reviewBounds();
       const inReviewWeek = item => {
         const timestamp = new Date(item.timestamp);
@@ -2255,7 +2255,7 @@
     }
 
     async function restoreRememberedFolder() {
-      if (!pigWorkspace.reviewer && (activePig === "17" || activePig === "28")) {
+      if (pigWorkspace.video_root || (!pigWorkspace.reviewer && (activePig === "17" || activePig === "28"))) {
         try {
           els.status.textContent = "Finding the reconnected university network share…";
           if (await restoreServerNetworkFolder()) return;
@@ -2300,7 +2300,7 @@
     async function loadPresetWeek() {
       els.loadPresetWeek.disabled = true;
       try {
-        if (!pigWorkspace.reviewer && (activePig === "17" || activePig === "28")) {
+        if (pigWorkspace.video_root || (!pigWorkspace.reviewer && (activePig === "17" || activePig === "28"))) {
           update("Refreshing the university network video catalogue…");
           await restoreServerNetworkFolder(true);
         } else {
@@ -2978,7 +2978,7 @@
       try {
         activePig = pig;
         localStorage.setItem(pigWorkspaceKey("pigLastActiveAnimal"), pig);
-        VIDEO_ROOT = "/Volumes/Pens 1-12- Litter 2 and 3- Jan 23 onwards/";
+        VIDEO_ROOT = pigWorkspace.video_root ? pigWorkspace.video_root.replace(/\/$/,"") + "/" : "/Volumes/Pens 1-12- Litter 2 and 3- Jan 23 onwards/";
         els.pigWeekEnd.value = pigWorkspace.reviewer ? new Date().toISOString().slice(0,10)+"T23:59" : pig === "28" ? "2023-02-18T23:59" : "2023-03-09T05:59";
         clearPigView();
         const cached = getDraft();
