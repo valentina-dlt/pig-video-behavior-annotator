@@ -886,6 +886,7 @@
     <header>
 <div class="header-main">
 <h1 class="workspace-title"><select id="workspaceSwitch" aria-label="Switch workspace"><option value="/" selected>PiG Annotator</option><option value="/processing.html">Seizure Processing</option></select></h1>
+<button id="projectHelp" type="button" aria-label="Project workflow guide" title="How to use PiG Annotator">i</button>
 <select id="activePig" aria-label="Active pig"><option value="17">Pig 17</option></select>
 <details class="save-menu"><summary id="autosaveStatus" class="autosave-pill" role="status" aria-live="polite">Autosave on</summary><div class="settings-popover save-popover"><div id="compactSavePath">Checking save location…</div><div id="compactSaveTime" class="subtle"></div><button id="saveSession" type="button">Save Now</button><button type="button" id="quickOpenSave">Open in Finder</button></div></details>
 <button id="focusMode" type="button" aria-pressed="false" title="Maximize video; Escape returns to normal layout">Focus mode</button>
@@ -3688,5 +3689,5 @@
  document.getElementById("closeRecordings").onclick=()=>document.getElementById("toggleWorklist").click();
  button.onclick=async()=>{try{const r=await fetch("/api/open-workspace",{method:"POST"});const d=await r.json();if(!r.ok)throw Error(d.error); }catch(e){alert(e.message)}};
 })();
-</script></body>
+</script><script src="project-guide.js?v=1"></script></body>
 </html>
