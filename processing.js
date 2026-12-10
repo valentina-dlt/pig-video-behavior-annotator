@@ -1,5 +1,5 @@
 "use strict";
-const SERIES="Pens 1-12- Litter 2 and 3- Jan 23 onwards";
+const SERIES=pigWorkspace.series || "Pens 1-12- Litter 2 and 3- Jan 23 onwards";
 const $=id=>document.getElementById(id);
 function confirmedRows(groups){const counts=new Map(),days=new Map();const rows=groups.filter(g=>g.status==="confirmed").slice().sort((a,b)=>String(a.animal).localeCompare(String(b.animal),undefined,{numeric:true})||(a.onset?.at||0)-(b.onset?.at||0));return rows.map(g=>{const pig=String(g.animal||g.pig),n=(counts.get(pig)||0)+1;counts.set(pig,n);const seq="S"+String(n).padStart(3,"0"),date=Number.isFinite(g.onset?.at)?new Date(g.onset.at).toISOString().slice(0,10):"",key=pig+"|"+date;days.set(key,(days.get(key)||0)+1);return {g,pig,seq,date,key,id:"P"+pig+"-"+seq,path:"Seizure Clips/Pig "+pig+"/Pig"+pig+"_"+seq+"_"+date+".mp4"}}).map(r=>({...r,multiple:days.get(r.key)>1}))}
 function cropValid(c){return !!c&&[c.x,c.y,c.w,c.h].every(Number.isFinite)&&c.x>=0&&c.y>=0&&c.w>0&&c.h>0&&c.x+c.w<=1.000001&&c.y+c.h<=1.000001}
