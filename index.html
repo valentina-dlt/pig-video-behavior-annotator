@@ -878,6 +878,7 @@
  body.video-focus #setupPanel:not([hidden]),body.video-focus #sessionToolbar:not([hidden]),body.video-focus #toggleToolbar,body.video-focus #toggleWorklist {display:revert!important}
  body.video-focus #setupPanel[hidden],body.video-focus #sessionToolbar[hidden] {display:none!important}
 }
+.animal-settings-grid{display:grid;grid-template-columns:minmax(85px,.65fr) minmax(0,1.35fr);gap:8px;align-items:end}.animal-settings-grid label{min-width:0}.animal-settings-grid input,.animal-settings-grid select{width:100%;padding:6px;font-size:13px}.animal-settings-actions{margin-top:7px;gap:8px}.animal-settings-actions button{min-height:29px;padding:4px 8px}
 </style>
 </head>
 <body>
@@ -907,7 +908,7 @@
         </div>
       </div>
       </details>
-<details><summary>Manage animals</summary><label>Animal being configured <select id="settingsAnimal" aria-label="Animal being configured"></select></label><p class="subtle">The review week below applies to the selected animal. Changing animals saves the current session first.</p><label>End of review week <input id="pigWeekEnd" type="datetime-local" value="2023-03-09T05:59:58"></label><button id="addPig" type="button">+ New pig</button></details>
+<details><summary>Manage animals</summary><div class="animal-settings-grid"><label>Animal <select id="settingsAnimal" aria-label="Animal being configured"></select></label><label>End of review week <input id="pigWeekEnd" type="datetime-local" value="2023-03-09T05:59:58"></label></div><div class="row animal-settings-actions"><button id="addPig" type="button">+ New pig</button><span class="subtle">Saves before switching animals.</span></div></details>
 <details><summary>Advanced · backups, updates &amp; recovery</summary><div class="row"><button id="exportSessionJson" type="button">Export session.json</button><button id="importSessionJson" type="button">Import session / CSV</button><input id="sessionJsonFile" type="file" accept=".json,.csv,application/json,text/csv" multiple hidden><button id="loadSession" type="button">Restore Draft</button><button id="exportCsv" class="primary" type="button">Export CSV</button><button id="exportTrackerCsv" type="button">Export tracker CSV</button><span id="githubUpdateStatus" class="subtle" role="status" aria-live="polite"></span></div><details><summary>Destructive actions</summary><button id="clearAll" class="danger" type="button">Clear</button></details></details>
 </div>
 </header>
