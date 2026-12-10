@@ -854,6 +854,30 @@
   body.video-focus .video-scrubber, body.video-focus .playback-bar { flex:none; }
   #focusMode { white-space:nowrap; }
 }
+@media screen {
+ header {position:relative;display:block;overflow:visible;z-index:30}
+ .header-main {width:100%;gap:7px;flex-wrap:wrap}
+ .header-main #activePig {width:auto;max-width:140px;padding:5px 8px}
+ .header-main .save-menu {margin-left:auto;position:relative}
+ .save-menu summary {cursor:pointer;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+ .settings-popover {position:absolute;right:8px;top:100%;width:min(450px,calc(100vw - 24px));max-height:75dvh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow);padding:12px;z-index:40}
+ .settings-popover[hidden] {display:none!important}
+ .settings-popover details {padding:8px 0;border-top:1px solid var(--line)}
+ .settings-popover summary,.recording-day summary {cursor:pointer;font-weight:650;padding:7px}
+ .settings-popover .row {flex-wrap:wrap}
+ .settings-popover #workspaceLocation {padding:5px 0!important}
+ .save-popover {width:min(390px,85vw);overflow-wrap:anywhere}
+ .menu-heading {display:flex;align-items:center;justify-content:space-between;font-weight:700;gap:8px}
+ .menu-heading button {min-height:28px;padding:4px 8px}
+ #setupPanel:not([hidden]) {position:absolute;right:8px;top:var(--recording-top,54px);width:min(420px,calc(100vw - 16px));max-height:80dvh;overflow:auto;z-index:25;margin:0;padding:10px;box-shadow:var(--shadow)}
+ #setupPanel[hidden] {display:none!important}
+ .tracker-list {max-height:55dvh;overflow:auto}
+ .recording-day {border-bottom:1px solid var(--line)}
+ .recording-day .tracker-item {grid-template-columns:22px minmax(0,1fr) auto auto;gap:6px;padding:5px}
+ .coverage-details {font-size:12px}
+ body.video-focus #setupPanel:not([hidden]),body.video-focus #sessionToolbar:not([hidden]),body.video-focus #toggleToolbar,body.video-focus #toggleWorklist {display:revert!important}
+ body.video-focus #setupPanel[hidden],body.video-focus #sessionToolbar[hidden] {display:none!important}
+}
 </style>
 </head>
 <body>
@@ -861,31 +885,12 @@
     <header>
       <div class="header-main">
         <h1 class="workspace-title"><select id="workspaceSwitch" aria-label="Switch workspace"><option value="/" selected>PiG Annotator</option><option value="/processing.html">Seizure Processing</option></select></h1>
-        <span class="autosave-pill" id="autosaveStatus" role="status" aria-live="polite">Autosave on</span>
+        <select id="activePig" aria-label="Active pig"><option value="17">Pig 17</option></select><details class="save-menu"><summary id="autosaveStatus" class="autosave-pill" role="status" aria-live="polite">Autosave on</summary><div class="settings-popover save-popover"><div id="compactSavePath">Save location checking…</div><button id="saveSession" type="button">Save Now</button><button type="button" id="quickOpenSave">Open in Finder</button></div></details>
         <button id="focusMode" type="button" aria-pressed="false" title="Maximize video; Escape returns to normal layout">Focus mode</button>
-        <button id="toggleWorklist" type="button" aria-expanded="false" aria-controls="setupPanel">Video setup &amp; worklist ▸</button>
-        <button id="toggleToolbar" type="button" aria-expanded="false" aria-controls="sessionToolbar">Show session controls</button>
+        <button id="toggleWorklist" type="button" aria-expanded="false" aria-controls="setupPanel">Recordings ▸</button>
+        <button id="toggleToolbar" type="button" aria-expanded="false" aria-controls="sessionToolbar">Settings</button>
       </div>
-      <div class="header-actions" id="sessionToolbar" hidden>
-        <label>Active pig <select id="activePig" aria-label="Active pig"><option value="17">Pig 17</option></select></label>
-        <button id="addPig" type="button">+ New pig</button>
-        <label>End of review week <input id="pigWeekEnd" type="datetime-local" value="2023-03-09T05:59:58"></label>
-        <button id="openPigFolder" type="button">View pig files</button>
-        <button id="exportCsv" class="primary" type="button">Export CSV</button>
-        <button id="saveSession" type="button">Save Now</button>
-        <button id="loadSession" type="button">Restore Draft</button>
-        <button id="exportSessionJson" type="button">Export session.json</button>
-        <button id="importSessionJson" type="button">Import session / CSV</button>
-        <input id="sessionJsonFile" type="file" accept=".json,.csv,application/json,text/csv" multiple hidden>
-        <button id="clearAll" class="danger" type="button">Clear</button>
-        <button id="updateFromGithub" type="button" title="Safely save this pig and pull the newest GitHub code">Update from GitHub</button>
-        <span id="githubUpdateStatus" class="subtle" role="status" aria-live="polite"></span>
-      </div>
-    <div id="workspaceLocation" style="font-size:12px;overflow-wrap:anywhere;padding:4px 10px"><span id="workspacePath">Checking save location…</span> <button id="openWorkspace" type="button">Open save folder</button></div></header>
-
-    <section class="panel setup-panel" id="setupPanel" hidden>
-      <div class="mode-banner">Seizure Detection</div>
-      <div class="video-toolbar">
+      <div id="sessionToolbar" class="settings-popover" hidden><div class="menu-heading">Settings <button type="button" id="closeSettings">Close</button></div><details open><summary>Workspace</summary><div id="workspaceLocation" style="font-size:12px;overflow-wrap:anywhere;padding:4px 10px"><span id="workspacePath">Checking save location…</span> <button id="openWorkspace" type="button">Open save folder</button></div><button id="openPigFolder" type="button">View pig files</button></details><details><summary>Video library</summary><div class="video-toolbar">
         <div class="file-zone" id="dropZone">
           <strong>Load the one-week video set</strong>
           <span>Connect the university network video folder once. The selected pig’s seven-day date window filters videos automatically.</span>
@@ -900,13 +905,13 @@
         <input id="trackerStartFile" type="hidden" value="/Volumes/Pens 1-12- Litter 2 and 3- Jan 23 onwards/230307-230309/2023-03-09 05-59-58_w.mp4">
         <input id="trackerDays" type="hidden" value="7">
         <div class="row">
-          <button id="nextUnfinished" type="button">Load next unfinished</button>
-          <button id="toggleFinished" type="button" aria-pressed="false">Show finished</button>
-          <button id="exportTrackerCsv" type="button">Export tracker CSV</button>
+          
+          <select id="recordingFilter" aria-label="Recording filter"><option value="remaining">Remaining</option><option value="all">All</option><option value="finished">Finished</option></select><button id="toggleFinished" hidden type="button" aria-pressed="false">Show finished</button>
+          
           <span class="subtle" id="trackerSummary">Tracker empty.</span>
         </div>
         <div class="tracker-progress" aria-hidden="true"><div id="trackerProgressBar"></div></div>
-        <div class="coverage-box" id="coverageStatus">Coverage not checked.</div>
+        <details class="coverage-details"><summary>Coverage details</summary><div class="coverage-box" id="coverageStatus">Coverage not checked.</div></details><button id="nextUnfinished" type="button" hidden>Load next unfinished</button>
         <div class="tracker-list" id="trackerList"></div>
       </div>
     </section>
@@ -949,7 +954,7 @@
       <aside class="side">
         <section class="panel">
           <div class="status" id="status" role="status" aria-live="polite">Ready.</div>
-          <details class="compact-section" open>
+          <details class="compact-section">
             <summary>Playback diagnostics</summary>
             <button id="downloadDiagnostics" type="button" style="margin:4px 0 7px;padding:5px 8px;font-size:12px">Download error report</button>
             <div id="playbackHealth" class="subtle" style="padding:6px 0;overflow-wrap:anywhere">Waiting for video…</div>
@@ -963,7 +968,12 @@
               <span class="subtle" id="finishedVideoPercent">0%</span>
             </div>
             <div class="tracker-progress" aria-hidden="true"><div id="visibleVideoProgressBar"></div></div>
-          </div>
+          </div></details><details><summary>Manage animals</summary><label>End of review week <input id="pigWeekEnd" type="datetime-local" value="2023-03-09T05:59:58"></label><button id="addPig" type="button">+ New pig</button></details><details><summary>Advanced · backups, updates & recovery</summary><div class="row"><button id="exportSessionJson" type="button">Export session.json</button><button id="importSessionJson" type="button">Import session / CSV</button><input id="sessionJsonFile" type="file" accept=".json,.csv,application/json,text/csv" multiple hidden><button id="loadSession" type="button">Restore Draft</button><button id="exportCsv" class="primary" type="button">Export CSV</button><button id="exportTrackerCsv" type="button">Export tracker CSV</button><button id="updateFromGithub" type="button" title="Safely save this pig and pull the newest GitHub code">Update from GitHub</button><span id="githubUpdateStatus" class="subtle" role="status" aria-live="polite"></span></div><details><summary>Destructive actions</summary><button id="clearAll" class="danger" type="button">Clear</button></details></details></div>
+    </header>
+
+    <section class="panel setup-panel" id="setupPanel" hidden>
+      <div class="menu-heading">Recording browser <button id="closeRecordings" type="button">Close</button></div>
+      
           <div class="metrics">
             <div class="metric"><b id="eventCount">0</b><span>events</span></div>
             <div class="metric"><b id="minutesDone">0</b><span>minutes viewed</span></div>
@@ -1117,7 +1127,7 @@
     function setWorklistExpanded(expanded) {
       setupPanel.hidden = !expanded;
       worklistToggle.setAttribute("aria-expanded", String(expanded));
-      worklistToggle.textContent = expanded ? "Video setup & worklist ▾" : "Video setup & worklist ▸";
+      worklistToggle.textContent = expanded ? "Recordings ▾" : "Recordings ▸";
     }
     worklistToggle.addEventListener("click", () => setWorklistExpanded(setupPanel.hidden));
 
@@ -1126,18 +1136,19 @@
     function setToolbarExpanded(expanded) {
       sessionToolbar.hidden = !expanded;
       toolbarToggle.setAttribute("aria-expanded", String(expanded));
-      toolbarToggle.textContent = expanded ? "Hide session controls" : "Show session controls";
+      toolbarToggle.textContent = expanded ? "Close settings" : "Settings";
       try { localStorage.setItem("pigSessionToolbarExpanded", String(expanded)); } catch {}
     }
     let toolbarExpanded = false;
     try { toolbarExpanded = localStorage.getItem("pigSessionToolbarExpanded") === "true"; } catch {}
-    setToolbarExpanded(toolbarExpanded);
+    setToolbarExpanded(false);
     toolbarToggle.addEventListener("click", () => setToolbarExpanded(sessionToolbar.hidden));
 
     function sizeReviewWorkspace() {
       const height = selector => document.querySelector(selector).getBoundingClientRect().height;
-      const top = height("header") + height(".setup-panel") + 26;
+      const top = height("header") + 26;
       document.documentElement.style.setProperty("--review-top-height", `${top}px`);
+      document.documentElement.style.setProperty("--recording-top", `${height("header")+4}px`);
       const chrome = top + height(".playback-bar") + height(".video-scrubber") + 2;
       document.documentElement.style.setProperty("--review-chrome-height", `${chrome}px`);
     }
@@ -1211,7 +1222,7 @@
       dropZone: document.getElementById("dropZone")
     };
 
-    let activePig = "17";
+    let activePig = localStorage.getItem("pigLastActiveAnimal") || "17";
     let switchingPig = false;
     const pigDraftKey = () => "pigVideoAnnotatorDraft-" + activePig;
     const pigFinishedKey = () => "pigVideoTrackerFinished-" + activePig;
@@ -1805,6 +1816,9 @@
       return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
     }
 
+    const expandedRecordingDays = new Set();
+    let recordingFilter = "remaining";
+    document.getElementById("recordingFilter").addEventListener("change", e => { recordingFilter=e.target.value; renderTracker(); });
     function renderTracker(scrollToCurrent = false) {
       const previousScrollTop = els.trackerList.scrollTop;
       els.trackerList.innerHTML = "";
@@ -1819,8 +1833,26 @@
       const coverage = analyzeTrackerCoverage();
       els.coverageStatus.className = `coverage-box ${coverage.ok ? "ok" : "warn"}`;
       els.coverageStatus.textContent = coverage.text;
-      trackerRows.forEach((row, index) => {
-        if (trackerFinished[row.id] && !showFinished) return;
+      const dayGroups = new Map();
+      const dayOf = row => row.timestamp && !Number.isNaN(row.timestamp.getTime()) ? row.timestamp.toISOString().slice(0,10) : "Undated";
+      for (const row of trackerRows) {
+        const day=dayOf(row);
+        if(!dayGroups.has(day)) dayGroups.set(day,[]);
+        dayGroups.get(day).push(row);
+      }
+      for (const [day,rows] of [...dayGroups].sort((a,b)=>a[0].localeCompare(b[0]))) {
+        const done=rows.filter(row=>trackerFinished[row.id]).length;
+        const visible=rows.filter(row=>recordingFilter==="all" || (recordingFilter==="finished" ? !!trackerFinished[row.id] : !trackerFinished[row.id]));
+        if (!visible.length) continue;
+        const section=document.createElement("details");
+        section.className="recording-day";
+        section.open=expandedRecordingDays.has(day) || (scrollToCurrent && visible.some(row=>videoQueue.findIndex(entry=>(entry.id||entry.path)===row.queueId)===currentQueueIndex));
+        const heading=document.createElement("summary");
+        heading.textContent=day+" · "+done+"/"+rows.length+" finished";
+        section.append(heading);
+        section.addEventListener("toggle",()=>{if(section.open)expandedRecordingDays.add(day);else expandedRecordingDays.delete(day)});
+        els.trackerList.appendChild(section);
+        for (const row of visible) {
         const item = document.createElement("div");
         const queueIndex = videoQueue.findIndex(entry => (entry.id || entry.path) === row.queueId);
         item.className = `tracker-item${trackerFinished[row.id] ? " done" : ""}${queueIndex === currentQueueIndex ? " current" : ""}`;
@@ -1835,7 +1867,8 @@
           update(checkbox.checked ? "Finished; moved out of the remaining tracker." : "Returned video to the remaining tracker.");
         });
         const name = document.createElement("span");
-        name.textContent = cleanWatchedName(row.path);
+        name.textContent = row.timestamp && !Number.isNaN(row.timestamp.getTime()) ? row.timestamp.toISOString().slice(11,19) : (row.filename || row.path.split("/").pop());
+        name.title = row.path;
         const state = document.createElement("span");
         state.className = "tracker-state";
         state.textContent = trackerFinished[row.id] ? "Finished" : "Remaining";
@@ -1848,11 +1881,12 @@
           if (queueIndex >= 0) loadQueuedVideo(queueIndex);
         });
         item.append(checkbox, name, state, load);
-        els.trackerList.appendChild(item);
-      });
+        section.appendChild(item);
+        }
+      }
       if (scrollToCurrent) {
         const current = els.trackerList.querySelector(`[data-queue-index="${currentQueueIndex}"]`);
-        if (current) els.trackerList.scrollTop = Math.max(0, current.offsetTop - els.trackerList.clientHeight / 2);
+        if (current && !setupPanel.hidden) { const group=current.closest("details"); if(group) group.open=true; current.scrollIntoView({block:"nearest"}); }
       } else {
         els.trackerList.scrollTop = previousScrollTop;
       }
@@ -2816,7 +2850,8 @@
     }
 
     function setAutosaveStatus(text) {
-      els.autosaveStatus.textContent = text;
+      els.autosaveStatus.title = text;
+      els.autosaveStatus.textContent = text.startsWith("Saved to") ? "✓ Saved" : text.startsWith("Saving") ? "Saving…" : text;
       lastAutosaveText = text;
     }
 
@@ -2936,6 +2971,7 @@
       switchingPig = true;
       try {
         activePig = pig;
+        localStorage.setItem("pigLastActiveAnimal", pig);
         VIDEO_ROOT = "/Volumes/Pens 1-12- Litter 2 and 3- Jan 23 onwards/";
         els.pigWeekEnd.value = pig === "28" ? "2023-02-18T23:59" : "2023-03-09T05:59";
         clearPigView();
@@ -3532,7 +3568,7 @@
     document.addEventListener("keydown", event => {
       const active = document.activeElement;
       const isTyping = active && ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName);
-      if (isTyping || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (document.querySelector(".settings-popover:not([hidden]) :focus") || isTyping || event.metaKey || event.ctrlKey || event.altKey) return;
 
       const actions = {
         KeyY: () => runBehaviorAction(behaviors[0]),
@@ -3634,8 +3670,11 @@
 <script>
 (async()=>{
  const path=document.getElementById("workspacePath"),button=document.getElementById("openWorkspace");
- try {const r=await fetch("/api/workspace",{cache:"no-store"});if(!r.ok)throw Error("Unavailable");const d=await r.json();path.textContent="Saving to: "+d.data_dir;}
+ try {const r=await fetch("/api/workspace",{cache:"no-store"});if(!r.ok)throw Error("Unavailable");const d=await r.json();path.textContent="Saving to: "+d.data_dir;document.getElementById("compactSavePath").textContent=d.data_dir;}
  catch(e){path.textContent="Save location could not be verified";button.disabled=true;}
+ document.getElementById("quickOpenSave").onclick=()=>button.click();
+ document.getElementById("closeSettings").onclick=()=>document.getElementById("toggleToolbar").click();
+ document.getElementById("closeRecordings").onclick=()=>document.getElementById("toggleWorklist").click();
  button.onclick=async()=>{try{const r=await fetch("/api/open-workspace",{method:"POST"});const d=await r.json();if(!r.ok)throw Error(d.error); }catch(e){alert(e.message)}};
 })();
 </script></body>
