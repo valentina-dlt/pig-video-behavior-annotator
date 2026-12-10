@@ -907,7 +907,7 @@
         </div>
       </div>
       </details>
-<details><summary>Manage animals</summary><label>End of review week <input id="pigWeekEnd" type="datetime-local" value="2023-03-09T05:59:58"></label><button id="addPig" type="button">+ New pig</button></details>
+<details><summary>Manage animals</summary><label>Animal being configured <select id="settingsAnimal" aria-label="Animal being configured"></select></label><p class="subtle">The review week below applies to the selected animal. Changing animals saves the current session first.</p><label>End of review week <input id="pigWeekEnd" type="datetime-local" value="2023-03-09T05:59:58"></label><button id="addPig" type="button">+ New pig</button></details>
 <details><summary>Advanced · backups, updates &amp; recovery</summary><div class="row"><button id="exportSessionJson" type="button">Export session.json</button><button id="importSessionJson" type="button">Import session / CSV</button><input id="sessionJsonFile" type="file" accept=".json,.csv,application/json,text/csv" multiple hidden><button id="loadSession" type="button">Restore Draft</button><button id="exportCsv" class="primary" type="button">Export CSV</button><button id="exportTrackerCsv" type="button">Export tracker CSV</button><span id="githubUpdateStatus" class="subtle" role="status" aria-live="polite"></span></div><details><summary>Destructive actions</summary><button id="clearAll" class="danger" type="button">Clear</button></details></details>
 </div>
 </header>
@@ -2958,6 +2958,9 @@
         els.activePig.appendChild(option);
       }
       els.activePig.value = activePig;
+      const settingsAnimal=document.getElementById("settingsAnimal");
+      settingsAnimal.replaceChildren(...Array.from(els.activePig.options, o=>o.cloneNode(true)));
+      settingsAnimal.value=activePig;
       return data;
     }
     async function switchPig(pig) {
@@ -2989,6 +2992,7 @@
       try { await switchPig(target); }
       catch (err) { els.activePig.value = activePig; alert("Pig switch cancelled: " + err.message); }
     });
+    document.getElementById("settingsAnimal").addEventListener("change", async e=>{try{await switchPig(e.target.value)}catch(err){e.target.value=activePig;alert(err.message)}});
     document.getElementById("addPig").addEventListener("click", async () => {
       const id = prompt("New pig number (e.g., 18):");
       if (id === null) return;
