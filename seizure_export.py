@@ -359,8 +359,8 @@ def start(data_dir,rows,settings):
     def worker():
         saved=[]
         def add_file(p):
-            rel=p.relative_to(data_dir.parent).as_posix()
-            saved.append({"path":p.relative_to(root).as_posix(),"url":"/"+quote(rel,safe="/")})
+            rel=p.relative_to(root).as_posix()
+            saved.append({"path":rel,"url":"/api/export-file?run="+run_id+"&file="+quote(rel,safe="")})
             update(files=list(saved))
         try:
             done=0
