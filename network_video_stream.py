@@ -26,6 +26,7 @@ _tokens = {}
 _verified_roots = {}
 
 
+CONFIGURED_ROOT = None
 SERIES = "Pens 1-12- Litter 2 and 3- Jan 23 onwards"
 LIBRARY_PATH = (
     "INCR-SFARI_behaviour", "Projects", "CDKL5_Pigs", "Pigs",
@@ -114,6 +115,11 @@ def locate_series_root(root_name=SERIES):
     /Volumes/cmvm/cmvm/. Inspect at most one subdirectory beneath each mounted
     volume, then test only known library suffixes. No recursive volume scan.
     """
+    if CONFIGURED_ROOT is not None:
+        if root_name != SERIES or not CONFIGURED_ROOT.is_dir():
+            raise FileNotFoundError("Configured video source is unavailable")
+        _verified_roots[root_name] = CONFIGURED_ROOT
+        return CONFIGURED_ROOT
     if root_name != SERIES:
         raise FileNotFoundError("Automatic mounting is configured for this pig-video series only.")
 
@@ -254,6 +260,12 @@ def _find_source(root_name, relative, expected_size):
             return canonical_path
         except (OSError, ValueError):
             return None
+
+    if CONFIGURED_ROOT is not None:
+        resolved = validated(locate_series_root(root_name))
+        if resolved is None:
+            raise FileNotFoundError("Video not found within configured source")
+        return resolved
 
     # Candidate root is discovered anew after macOS remounts the share.
     try:
