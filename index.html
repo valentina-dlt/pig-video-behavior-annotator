@@ -881,7 +881,7 @@
         <button id="updateFromGithub" type="button" title="Safely save this pig and pull the newest GitHub code">Update from GitHub</button>
         <span id="githubUpdateStatus" class="subtle" role="status" aria-live="polite"></span>
       </div>
-    </header>
+    <div id="workspaceLocation" style="font-size:12px;overflow-wrap:anywhere;padding:4px 10px"><span id="workspacePath">Checking save location…</span> <button id="openWorkspace" type="button">Open save folder</button></div></header>
 
     <section class="panel setup-panel" id="setupPanel" hidden>
       <div class="mode-banner">Seizure Detection</div>
@@ -3631,5 +3631,12 @@
   try { setFocus(localStorage.getItem("pigAnnotatorFocusMode")==="true"); } catch {}
 })();
 </script>
-</body>
+<script>
+(async()=>{
+ const path=document.getElementById("workspacePath"),button=document.getElementById("openWorkspace");
+ try {const r=await fetch("/api/workspace",{cache:"no-store"});if(!r.ok)throw Error("Unavailable");const d=await r.json();path.textContent="Saving to: "+d.data_dir;}
+ catch(e){path.textContent="Save location could not be verified";button.disabled=true;}
+ button.onclick=async()=>{try{const r=await fetch("/api/open-workspace",{method:"POST"});const d=await r.json();if(!r.ok)throw Error(d.error); }catch(e){alert(e.message)}};
+})();
+</script></body>
 </html>
