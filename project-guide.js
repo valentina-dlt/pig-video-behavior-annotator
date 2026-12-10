@@ -8,13 +8,13 @@
   dialog.innerHTML = `
     <div class="guide-heading"><strong id="projectGuideTitle">Project workflow</strong><button type="button" class="guide-close" aria-label="Close guide">×</button></div>
     <ol>
-      <li data-stage="setup"><strong>Set up</strong><span>Settings → Workspace, Video library and Manage animals. Choose reviewer, videos and review dates.</span></li>
-      <li data-stage="annotate"><strong>Annotate</strong><span>Select a pig. Watch videos; mark seizures (Y / ?), notes (T) or restless sleep (R). Finish + next. Autosave is on.</span></li>
-      <li data-stage="consolidate"><strong>Consolidate</strong><span>Switch to Seizure Processing. Group markers, set onset / offset, draw crop and confirm each episode.</span></li>
-      <li data-stage="review"><strong>Review</strong><span>Check confirmed episodes and crops. Verify when correct.</span></li>
-      <li data-stage="export"><strong>Export</strong><span>Generate seizure clips and the spreadsheet. Download the saved export.</span></li>
+      <li data-stage="setup"><strong>Set up</strong><span>Settings → Workspace, Video library and Manage animals. Choose your reviewer, video source and review dates.</span></li>
+      <li data-stage="annotate"><strong>Annotate</strong><span>Select a pig. Watch videos and log seizures (Y / ?), notes (T) or restless sleep (R) using buttons or keyboard shortcuts. Videos automatically load in sequence. Optionally, select <b>Finish + next</b>. Progress saves automatically.</span></li>
+      <li data-stage="consolidate"><strong>Consolidate annotations / Generate cropped clips</strong><span>Switch to Seizure Processing. Group annotations into seizure events, set onset and offset times, draw video crop boundaries and confirm each episode.</span></li>
+      <li data-stage="review"><strong>Review</strong><span>Double-check confirmed episodes and crops. Verify individually or use <b>Verify All</b>.</span></li>
+      <li data-stage="export"><strong>Export</strong><span>Generate seizure clips and the consolidated spreadsheet. Download the saved export.</span></li>
     </ol>
-    <div class="guide-foot">Your original videos stay untouched.</div>`;
+    <div class="guide-foot">Original video files are never modified.</div>`;
   document.body.append(dialog);
   const style=document.createElement("style");
   style.textContent=`
