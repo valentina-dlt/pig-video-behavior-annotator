@@ -3689,5 +3689,5 @@
  document.getElementById("closeRecordings").onclick=()=>document.getElementById("toggleWorklist").click();
  button.onclick=async()=>{try{const r=await fetch("/api/open-workspace",{method:"POST"});const d=await r.json();if(!r.ok)throw Error(d.error); }catch(e){alert(e.message)}};
 })();
-</script><script src="project-guide.js?v=1"></script></body>
+</script><script src="project-guide.js?v=1"></script><script src="source-monitor.js?v=1"></script></body>
 </html>
