@@ -184,7 +184,7 @@ class Handler(SimpleHTTPRequestHandler):
                 result=subprocess.run([sys.executable,str(PROJECT_DIR/"source_health.py"),source,relative],capture_output=True,text=True,timeout=8)
                 if result.returncode:
                     return self.respond(200,{"state":"unknown","message":"Connection check could not run."})
-                return self.respond(200,json.loads(result.stdout))
+                return self.respond(200,{**json.loads(result.stdout),"path":source})
             except subprocess.TimeoutExpired:
                 return self.respond(200,{"state":"unavailable","message":"Video source did not respond to a read-only check."})
             except (OSError,ValueError) as exc:
