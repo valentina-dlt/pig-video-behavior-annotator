@@ -23,7 +23,7 @@ import seizure_export
 
 PROJECT_DIR = Path(__file__).resolve().parent
 # Machine-local workspace selection, independent of the code checkout.
-WORKSPACE_CONFIG = Path.home() / "Library" / "Application Support" / "PiG Annotator" / "workspace.json"
+WORKSPACE_CONFIG = (Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))) if os.name == "nt" else Path.home() / "Library" / "Application Support") / "PiG Annotator" / "workspace.json"
 def workspace_path():
     if WORKSPACE_CONFIG.exists():
         value = json.loads(WORKSPACE_CONFIG.read_text(encoding="utf-8"))["data_dir"]
@@ -103,7 +103,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.end_headers()
             return
         if parsed.path == "/api/workspace":
-            return self.respond(200, {"data_dir":str(DATA_DIR), "project_dir":str(PROJECT_DIR), "configured":WORKSPACE_CONFIG.exists(), "reviewer":REVIEWER, "video_root":VIDEO_LIBRARY, "series":network_video_stream.SERIES, "scope":WORKSPACE_SCOPE, "needs_setup":NEEDS_SETUP, "suggested_root":str(Path.home()/"Documents"/"PiG-Annotator-Workspace"), "isolate_cache":WORKSPACE_SETTINGS.get("isolate_cache",False), "workspace_root":WORKSPACE_SETTINGS.get("workspace_root",str(DATA_DIR))})
+            return self.respond(200, {"data_dir":str(DATA_DIR), "project_dir":str(PROJECT_DIR), "configured":WORKSPACE_CONFIG.exists(), "reviewer":REVIEWER, "video_root":Path(VIDEO_LIBRARY).as_posix() if VIDEO_LIBRARY else "", "platform":sys.platform, "series":network_video_stream.SERIES, "scope":WORKSPACE_SCOPE, "needs_setup":NEEDS_SETUP, "suggested_root":str(Path.home()/"Documents"/"PiG-Annotator-Workspace"), "isolate_cache":WORKSPACE_SETTINGS.get("isolate_cache",False), "workspace_root":WORKSPACE_SETTINGS.get("workspace_root",str(DATA_DIR))})
         if parsed.path == "/api/export-file":
             try:
                 args = parse_qs(parsed.query)
@@ -173,6 +173,8 @@ class Handler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/network-video":
             token = parse_qs(parsed.query).get("token", [""])[0]
             return network_video_stream.serve(self, token)
+        if parsed.path == "/api/mount-diagnostics" and os.name == "nt":
+            return self.respond(200,{"mounts":[],"volume_names":[],"errors":[],"configured_source":VIDEO_LIBRARY,"available":bool(VIDEO_LIBRARY and Path(VIDEO_LIBRARY).is_dir())})
         if parsed.path == "/api/mount-diagnostics":
             # Read the OS mount table only; never recursively traverse SMB
             # shares or download video data for this report.
@@ -279,7 +281,11 @@ class Handler(SimpleHTTPRequestHandler):
             if urlsplit(self.headers.get("Origin","")).netloc not in ("127.0.0.1:8765","localhost:8765"):
                 return self.respond(403,{"error":"Local application only"})
             try:
-                result=subprocess.run(["/usr/bin/osascript","-e","POSIX path of (choose folder with prompt \"Choose a local research workspace folder\")"],capture_output=True,text=True,timeout=120)
+                if os.name == "nt":
+                    command=["powershell.exe","-NoProfile","-STA","-Command","Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description='Choose a folder'; if($d.ShowDialog() -eq 'OK'){[Console]::OutputEncoding=[Text.Encoding]::UTF8; [Console]::WriteLine($d.SelectedPath)}"]
+                else:
+                    command=["/usr/bin/osascript","-e",'POSIX path of (choose folder with prompt "Choose a folder")']
+                result=subprocess.run(command,capture_output=True,text=True,encoding="utf-8",timeout=120)
                 return self.respond(200,{"path":result.stdout.strip() if result.returncode==0 else ""})
             except (OSError,subprocess.SubprocessError) as exc:
                 return self.respond(400,{"error":str(exc)})
@@ -296,7 +302,7 @@ class Handler(SimpleHTTPRequestHandler):
                 root=root.resolve()
                 if root == Path("/Volumes") or Path("/Volumes") in root.parents:
                     raise ValueError("Research data must be stored locally, not on the video mount")
-                if root == Path.home() or root == Path("/") or root == PROJECT_DIR:
+                if root == Path.home() or root == Path(root.anchor) or root == PROJECT_DIR:
                     raise ValueError("Choose a dedicated research folder")
                 if seizure_export.snapshot().get("state")=="running":
                     raise ValueError("Finish the active export before changing workspaces")
@@ -339,7 +345,8 @@ class Handler(SimpleHTTPRequestHandler):
                 self.respond(200,{"restarting":True,"data_dir":str(target)})
                 def restart():
                     time.sleep(0.8)
-                    subprocess.Popen([sys.executable,"-c","import time,os,sys;time.sleep(1.5);os.execv(sys.argv[1],sys.argv[1:])",sys.executable,str(PROJECT_DIR/"server.py")],cwd=str(PROJECT_DIR),start_new_session=True)
+                    subprocess.Popen([sys.executable,"-c","import time,os,sys;time.sleep(1.5);os.execv(sys.argv[1],sys.argv[1:])",sys.executable,str(PROJECT_DIR/"server.py")],cwd=str(PROJECT_DIR),**({"creationflags":subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS} if os.name=="nt" else {"start_new_session":True}))
+                    if os.name=="nt": os._exit(0)
                     os.kill(os.getpid(),signal.SIGTERM)
                 threading.Thread(target=restart,daemon=True).start()
                 return
@@ -351,7 +358,10 @@ class Handler(SimpleHTTPRequestHandler):
             if urlsplit(self.headers.get("Origin","")).netloc not in ("127.0.0.1:8765","localhost:8765"):
                 return self.respond(403, {"error":"Local app only"})
             try:
-                subprocess.run(["/usr/bin/open",str(DATA_DIR)],check=True,timeout=10)
+                if os.name == "nt":
+                    os.startfile(str(DATA_DIR))
+                else:
+                    subprocess.run(["/usr/bin/open",str(DATA_DIR)],check=True,timeout=10)
                 return self.respond(200, {"opened":True})
             except (OSError,subprocess.SubprocessError) as exc:
                 return self.respond(400, {"error":str(exc)})
@@ -464,7 +474,7 @@ class Handler(SimpleHTTPRequestHandler):
                 DATA_DIR.mkdir(parents=True, exist_ok=True)
                 STATUS.write_text(json.dumps({"state":"running","message":"Starting update","updated":time.time()}))
                 subprocess.Popen([sys.executable, str(PROJECT_DIR / "update_from_github.py"), str(os.getpid())],
-                                 cwd=str(PROJECT_DIR), env={**os.environ,"PIG_ANNOTATOR_DATA_DIR":str(DATA_DIR)}, start_new_session=True,
+                                 cwd=str(PROJECT_DIR), env={**os.environ,"PIG_ANNOTATOR_DATA_DIR":str(DATA_DIR)}, **({"creationflags":subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS} if os.name=="nt" else {"start_new_session":True}),
                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 return self.respond(202, {"started":True})
             except (OSError, ValueError) as exc:
@@ -509,7 +519,7 @@ if __name__ == "__main__":
     # Install a user-scoped launchd task (no root access, stored passwords,
     # modification of video files, or change to university network settings).
     try:
-        if REVIEWER or NEEDS_SETUP:
+        if sys.platform != "darwin" or REVIEWER or NEEDS_SETUP:
             raise OSError("University-specific auto-mount skipped for new workspace")
         result = subprocess.run(
             [sys.executable, str(PROJECT_DIR / "autoconnect_cmvm.py"), "--install"],
