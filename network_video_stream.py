@@ -27,10 +27,7 @@ _verified_roots = {}
 
 
 CONFIGURED_ROOT = None
-PIG_SOURCE_LOOKUP = None
-
-def root_for_pig(pig):
-    return 'pig:'+str(pig) if PIG_SOURCE_LOOKUP and PIG_SOURCE_LOOKUP(str(pig)) else SERIES
+SOURCE_LOOKUP = None
 SERIES = "Pens 1-12- Litter 2 and 3- Jan 23 onwards"
 LIBRARY_PATH = (
     "INCR-SFARI_behaviour", "Projects", "CDKL5_Pigs", "Pigs",
@@ -119,8 +116,8 @@ def locate_series_root(root_name=SERIES):
     /Volumes/cmvm/cmvm/. Inspect at most one subdirectory beneath each mounted
     volume, then test only known library suffixes. No recursive volume scan.
     """
-    if root_name.startswith("pig:"):
-        source=PIG_SOURCE_LOOKUP(root_name[4:]) if PIG_SOURCE_LOOKUP else None
+    if root_name.startswith("source:"):
+        source=SOURCE_LOOKUP(root_name) if SOURCE_LOOKUP else None
         if not source or not Path(source).is_dir():
             raise FileNotFoundError("Selected pig video source is unavailable")
         return Path(source)
@@ -245,7 +242,7 @@ def discover_catalogue(root_name, start_date, end_date):
 
 
 def _find_source(root_name, relative, expected_size):
-    if root_name != SERIES and not root_name.startswith("pig:"):
+    if root_name != SERIES and not root_name.startswith("source:"):
         raise FileNotFoundError("No verified server mount mapping for this recording")
     if not isinstance(relative, str) or not relative or "\x00" in relative:
         raise ValueError("Invalid relative path")
@@ -270,7 +267,7 @@ def _find_source(root_name, relative, expected_size):
         except (OSError, ValueError):
             return None
 
-    if CONFIGURED_ROOT is not None or root_name.startswith("pig:"):
+    if CONFIGURED_ROOT is not None or root_name.startswith("source:"):
         resolved = validated(locate_series_root(root_name))
         if resolved is None:
             raise FileNotFoundError("Video not found within configured source")
