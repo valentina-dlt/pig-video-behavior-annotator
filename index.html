@@ -934,17 +934,17 @@
         </div>
         <div class="playback-bar">
           <div class="row">
-            <button id="back5" type="button">-5s</button>
-            <button id="playPause" class="primary" type="button">Play</button>
+            <button id="back5" type="button" title="Back 5 seconds (Left arrow)" aria-keyshortcuts="ArrowLeft">-5s</button>
+            <button id="playPause" class="primary" type="button" title="Play or pause (Space)" aria-keyshortcuts="Space">Play</button>
             <button id="reversePlay" type="button" aria-pressed="false" title="Play backwards at the selected speed">Reverse ◀</button>
-            <button id="forward5" type="button">+5s</button>
-            <button id="speedDown" type="button">Speed -</button>
-            <button id="speedUp" type="button">Speed +</button>
+            <button id="forward5" type="button" title="Forward 5 seconds (Right arrow)" aria-keyshortcuts="ArrowRight">+5s</button>
+            <button id="speedDown" type="button" title="Decrease playback speed (,)" aria-keyshortcuts=",">Speed -</button>
+            <button id="speedUp" type="button" title="Increase playback speed (.)" aria-keyshortcuts=".">Speed +</button>
             <button id="toggleMute" type="button">Mute</button>
             <button id="audioMode" type="button">Audio mode</button>
             <input id="volumeControl" type="range" min="0" max="1" value="1" step="0.05" aria-label="Volume">
-            <button id="zoomOut" type="button">Zoom -</button>
-            <button id="zoomIn" type="button">Zoom +</button>
+            <button id="zoomOut" type="button" title="Zoom out (-)" aria-keyshortcuts="-">Zoom -</button>
+            <button id="zoomIn" type="button" title="Zoom in (=)" aria-keyshortcuts="=">Zoom +</button>
             <button id="resetZoom" type="button">Reset zoom</button>
             <button id="prevVideo" type="button">Previous</button>
             <button id="nextVideo" type="button">Next unfinished</button>
@@ -3643,7 +3643,7 @@
 
     document.addEventListener("keydown", event => {
       const active = document.activeElement;
-      const isTyping = active && ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName);
+      const isTyping = active && (["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName) || active.isContentEditable);
       if (document.querySelector(".settings-popover:not([hidden]) :focus") || isTyping || event.metaKey || event.ctrlKey || event.altKey) return;
 
       const actions = {
@@ -3658,18 +3658,17 @@
           state.events.pop();
           update("Undid last event.");
         },
-        ArrowLeft: () => {
-          stopReverse();
-          els.video.currentTime = Math.max(0, els.video.currentTime - 5);
-        },
-        ArrowRight: () => {
-          stopReverse();
-          els.video.currentTime = Math.min(els.video.duration || Infinity, els.video.currentTime + 5);
-        },
+        ArrowLeft: () => document.getElementById("back5").click(),
+        ArrowRight: () => document.getElementById("forward5").click(),
+        Comma: () => document.getElementById("speedDown").click(),
+        Period: () => document.getElementById("speedUp").click(),
+        Minus: () => document.getElementById("zoomOut").click(),
+        Equal: () => document.getElementById("zoomIn").click(),
         KeyB: () => document.getElementById("toggleButtons").click(),
         KeyP: () => window.print()
       };
 
+      if (event.shiftKey && ["Comma", "Period", "Minus", "Equal"].includes(event.code)) return;
       const action = actions[event.code];
       if (!action) return;
       event.preventDefault();
