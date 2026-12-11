@@ -14,6 +14,12 @@ Choose where to install the software (Documents is suggested). The installer che
 
 After installation, use **Open Pig Annotator.command** (Mac) or the **PiG Annotator** desktop shortcut / **Open Pig Annotator.bat** (Windows). Do not use the extracted installer ZIP as your research workspace. The toolbar **Update** button saves progress and updates the Git clone; GitHub credentials may be required. Do not edit tracked code in the installed copy.
 
+## Desktop shortcut and reconnecting videos
+
+Installers create a desktop shortcut. Existing users can choose **Settings → Workspace → Create desktop shortcut**. If permission is denied, on Mac make a Finder alias of Open Pig Annotator.command and move the alias to Desktop; on Windows right-click Open Pig Annotator.bat → Show more options → Send to → Desktop (create shortcut).
+
+The Source indicator checks read-only video access at startup, periodically, when returning to the app, and after video errors. If disconnected, manually reconnect your datastore using Finder (Mac) or File Explorer (Windows), then click Check connection. The application never writes to the video source. A successful sample read is not a guarantee that every video is reachable.
+
 ## First project
 
 1. Create a workspace in a dedicated local folder, enter a reviewer ID and choose the original video directory (mounted network or local folder).
