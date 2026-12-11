@@ -18,7 +18,7 @@ After installation, use **Open Pig Annotator.command** (Mac) or the **PiG Annota
 
 Installers create a desktop shortcut. Existing users can choose **Settings → Workspace → Create desktop shortcut**. If permission is denied, on Mac make a Finder alias of Open Pig Annotator.command and move the alias to Desktop; on Windows right-click Open Pig Annotator.bat → Show more options → Send to → Desktop (create shortcut).
 
-The Source indicator checks read-only video access at startup, periodically, when returning to the app, and after video errors. If disconnected, manually reconnect your datastore using Finder (Mac) or File Explorer (Windows), then click Check connection. The application never writes to the video source. A successful sample read is not a guarantee that every video is reachable.
+The Source indicator checks read-only video access at startup, after returning from at least five minutes away, after network reconnection, after video errors, or when requested. No periodic connection probes run during normal playback. If disconnected, manually reconnect your datastore using Finder (Mac) or File Explorer (Windows), then click Check connection. The application never writes to the video source. A successful sample read is not a guarantee that every video is reachable.
 
 ## First project
 
