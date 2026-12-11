@@ -2,7 +2,7 @@
 (() => {
   const info=window.pigWorkspace;
   if(!info || info.needs_setup || (info.reviewer && !info.video_root)) return;
-  let busy=false, unavailable=false, dismissed=false, lastCheck=0, awaySince=null, currentState="checking";
+  let busy=false, unavailable=false, dismissed=false, lastCheck=0, lastFailureCheck=0, awaySince=null, currentState="checking";
   const badge=document.createElement("button");
   badge.type="button";badge.id="sourceConnection";badge.textContent="Source …";badge.title="Check video source connection";
   const bar=document.querySelector(".header-main")||document.querySelector(".header-right .header-actions");
@@ -76,7 +76,6 @@
   dialog.querySelector("#sourceRetry").onclick=()=>check(true);
   window.pigCheckSource=()=>check(true);
   function markReadable(){
-    const recovered=unavailable;
     unavailable=false;dismissed=false;currentState="connected";
     badge.dataset.state="connected";badge.textContent="Source ✓";
     badge.title="Video loaded successfully";
@@ -87,12 +86,12 @@
     // Successful media access is evidence, not a reason to send another probe.
     // Do not dispatch reconnect here: the caller is already loading a video.
   }
-  function onFailure(){if(!unavailable && !busy && Date.now()-lastCheck>=12000)check(true);}
+  function onFailure(){if(!unavailable && !busy && Date.now()-lastFailureCheck>=12000){lastFailureCheck=Date.now();check(true);}}
   const priorFetch=window.fetch.bind(window);
   window.fetch=async(url,options)=>{
-    const response=await priorFetch(url,options);
-    if(!response.ok && /^\/api\/(network-folder|network-catalogue|network-video|crop-preview|export)(\?|$)/.test(String(url)))onFailure();
-    return response;
+    const watched=/^\/api\/(network-folder|network-catalogue|network-video|crop-preview|export)(\?|$)/.test(String(url));
+    try {const response=await priorFetch(url,options);if(!response.ok && watched)onFailure();return response;}
+    catch(error){if(watched && error.name!=="AbortError")onFailure();throw error;}
   };
   document.addEventListener("error",e=>{if(e.target instanceof HTMLVideoElement)onFailure();},true);
   document.addEventListener("loadedmetadata",e=>{if(e.target instanceof HTMLVideoElement && e.target.currentSrc.includes("/api/network-video?"))markReadable();},true);
