@@ -129,3 +129,10 @@ try{
  Tell 'Setup complete. From now on use the PiG Annotator desktop shortcut.'
  exit 0
 }
+catch {
+    $message = $_.Exception.Message
+    Write-Host $message
+    Add-Content -LiteralPath $setupLog -Value $message
+    Tell ($message + [Environment]::NewLine + 'Setup log: ' + $setupLog)
+    exit 1
+}
