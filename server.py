@@ -325,13 +325,49 @@ class Handler(SimpleHTTPRequestHandler):
             if urlsplit(self.headers.get("Origin","")).netloc not in ("127.0.0.1:8765","localhost:8765"):
                 return self.respond(403,{"error":"Local application only"})
             try:
-                if os.name == "nt":
-                    command=["powershell.exe","-NoProfile","-STA","-Command","Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description='Choose a folder'; if($d.ShowDialog() -eq 'OK'){[Console]::OutputEncoding=[Text.Encoding]::UTF8; [Console]::WriteLine($d.SelectedPath)}"]
+                size=int(self.headers.get("Content-Length","0"))
+                if not 0 <= size <= 16384:
+                    raise ValueError("Invalid picker request")
+                packet=json.loads(self.rfile.read(size)) if size else {}
+                video_picker=packet.get("purpose")=="video"
+                candidates=[]
+                if video_picker:
+                    pig=packet.get("pig")
+                    if pig:
+                        source=selected_source(str(pig))
+                        if source.get("custom"):
+                            candidates.append(source.get("path"))
+                    memory=DATA_DIR/"video-picker.json"
+                    if memory.is_file():
+                        try: candidates.append(json.loads(memory.read_text(encoding="utf-8")).get("path"))
+                        except (OSError,ValueError): pass
+                    registry=DATA_DIR/"video_sources"
+                    if registry.is_dir():
+                        for record in sorted(registry.glob("*.json"),key=lambda p:p.stat().st_mtime,reverse=True):
+                            try: candidates.append(json.loads(record.read_text(encoding="utf-8")).get("path"))
+                            except (OSError,ValueError): pass
+                    candidates.extend([VIDEO_LIBRARY,packet.get("initial")])
                 else:
-                    command=["/usr/bin/osascript","-e",'POSIX path of (choose folder with prompt "Choose a folder")']
-                result=subprocess.run(command,capture_output=True,text=True,encoding="utf-8",timeout=120)
-                return self.respond(200,{"path":result.stdout.strip() if result.returncode==0 else ""})
-            except (OSError,subprocess.SubprocessError) as exc:
+                    candidates.append(packet.get("initial"))
+                initial=""
+                for candidate in candidates:
+                    if not isinstance(candidate,str) or not candidate: continue
+                    path=Path(candidate).expanduser()
+                    if path.is_absolute() and path.is_dir():
+                        initial=str(path)
+                        break
+                env={**os.environ,"PIG_PICKER_INITIAL":initial}
+                if os.name == "nt":
+                    command=["powershell.exe","-NoProfile","-STA","-Command","Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description='Choose a folder'; if($env:PIG_PICKER_INITIAL){$d.SelectedPath=$env:PIG_PICKER_INITIAL}; if($d.ShowDialog() -eq 'OK'){[Console]::OutputEncoding=[Text.Encoding]::UTF8; [Console]::WriteLine($d.SelectedPath)}"]
+                else:
+                    script='on run argv\nif (count of argv) > 0 then\nset startFolder to POSIX file (item 1 of argv) as alias\nreturn POSIX path of (choose folder with prompt "Choose a folder" default location startFolder)\nelse\nreturn POSIX path of (choose folder with prompt "Choose a folder")\nend if\nend run'
+                    command=["/usr/bin/osascript","-e",script]+([initial] if initial else [])
+                result=subprocess.run(command,capture_output=True,text=True,encoding="utf-8",timeout=120,env=env)
+                chosen=result.stdout.strip() if result.returncode==0 else ""
+                if video_picker and chosen:
+                    atomic_write(memory,json.dumps({"path":chosen},ensure_ascii=False).encode("utf-8"))
+                return self.respond(200,{"path":chosen})
+            except (OSError,ValueError,TypeError,subprocess.SubprocessError) as exc:
                 return self.respond(400,{"error":str(exc)})
         if self.path == "/api/workspace-config":
             if urlsplit(self.headers.get("Origin","")).netloc not in ("127.0.0.1:8765","localhost:8765"):
