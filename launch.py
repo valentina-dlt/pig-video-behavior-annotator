@@ -38,6 +38,16 @@ def browser():
     webbrowser.open(URL)
 
 def main():
+    # Never inherit a network drive as the application working directory.
+    os.chdir(ROOT)
+    if os.name == "nt":
+        saved = ROOT / ".git-path.txt"
+        if saved.is_file():
+            git = Path(saved.read_text(encoding="utf-8-sig").strip())
+            if git.is_file():
+                os.environ["PATH"] = str(git.parent) + os.pathsep + os.environ.get("PATH", "")
+    if not (ROOT / "server.py").is_file():
+        raise RuntimeError("Application files missing from " + str(ROOT))
     if not running():
         with LOG.open("a") as log:
             process=subprocess.Popen([sys.executable,str(ROOT/"server.py")],cwd=str(ROOT),stdout=log,stderr=log,stdin=subprocess.DEVNULL,**({"creationflags":subprocess.CREATE_NEW_PROCESS_GROUP|subprocess.DETACHED_PROCESS} if os.name=="nt" else {"start_new_session":True}))
