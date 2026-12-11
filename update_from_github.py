@@ -17,7 +17,13 @@ def report(state, message):
     STATUS.parent.mkdir(exist_ok=True)
     STATUS.write_text(json.dumps({"state":state,"message":message,"updated":time.time()}), encoding="utf-8")
 def git(*args):
-    return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True, timeout=90, env={**os.environ,"GIT_TERMINAL_PROMPT":"0"})
+    executable = "git"
+    saved = ROOT / ".git-path.txt"
+    if os.name == "nt" and saved.is_file():
+        candidate = Path(saved.read_text(encoding="utf-8-sig").strip())
+        if candidate.is_file():
+            executable = str(candidate)
+    return subprocess.run([executable, "-C", str(ROOT), *args], capture_output=True, text=True, timeout=90, env={**os.environ,"GIT_TERMINAL_PROMPT":"0"})
 def main():
     pid = int(sys.argv[1])
     try:
