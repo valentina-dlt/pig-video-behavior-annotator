@@ -45,6 +45,7 @@ if VIDEO_LIBRARY:
 WORKSPACE_SCOPE = hashlib.sha256(str(DATA_DIR).encode()).hexdigest()[:24]
 NEEDS_SETUP = not WORKSPACE_CONFIG.exists() and not DATA_DIR.exists()
 WORKSPACE_SWITCHING = False
+SOURCE_HEALTH_LOCK = Lock()
 
 def paths_for(pig):
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", pig):
@@ -152,6 +153,21 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.respond(200, processing_state())
             except (OSError, ValueError) as exc:
                 return self.respond(500, {"error": str(exc)})
+        if parsed.path == "/api/source-health":
+            if not SOURCE_HEALTH_LOCK.acquire(blocking=False):
+                return self.respond(200,{"state":"checking"})
+            try:
+                relative=parse_qs(parsed.query).get("relative",[""])[0]
+                result=subprocess.run([sys.executable,str(PROJECT_DIR/"source_health.py"),VIDEO_LIBRARY,relative],capture_output=True,text=True,timeout=8)
+                if result.returncode:
+                    return self.respond(200,{"state":"unknown","message":"Connection check could not run."})
+                return self.respond(200,json.loads(result.stdout))
+            except subprocess.TimeoutExpired:
+                return self.respond(200,{"state":"unavailable","message":"Video source did not respond to a read-only check."})
+            except (OSError,ValueError) as exc:
+                return self.respond(200,{"state":"unknown","message":str(exc)})
+            finally:
+                SOURCE_HEALTH_LOCK.release()
         if parsed.path == "/api/network-folder":
             root = parse_qs(parsed.query).get("root", [""])[0]
             try:
