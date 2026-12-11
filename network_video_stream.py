@@ -27,6 +27,10 @@ _verified_roots = {}
 
 
 CONFIGURED_ROOT = None
+PIG_SOURCE_LOOKUP = None
+
+def root_for_pig(pig):
+    return 'pig:'+str(pig) if PIG_SOURCE_LOOKUP and PIG_SOURCE_LOOKUP(str(pig)) else SERIES
 SERIES = "Pens 1-12- Litter 2 and 3- Jan 23 onwards"
 LIBRARY_PATH = (
     "INCR-SFARI_behaviour", "Projects", "CDKL5_Pigs", "Pigs",
@@ -115,6 +119,11 @@ def locate_series_root(root_name=SERIES):
     /Volumes/cmvm/cmvm/. Inspect at most one subdirectory beneath each mounted
     volume, then test only known library suffixes. No recursive volume scan.
     """
+    if root_name.startswith("pig:"):
+        source=PIG_SOURCE_LOOKUP(root_name[4:]) if PIG_SOURCE_LOOKUP else None
+        if not source or not Path(source).is_dir():
+            raise FileNotFoundError("Selected pig video source is unavailable")
+        return Path(source)
     if CONFIGURED_ROOT is not None:
         if root_name != SERIES or not CONFIGURED_ROOT.is_dir():
             raise FileNotFoundError("Configured video source is unavailable")
@@ -236,12 +245,12 @@ def discover_catalogue(root_name, start_date, end_date):
 
 
 def _find_source(root_name, relative, expected_size):
-    if root_name != SERIES:
+    if root_name != SERIES and not root_name.startswith("pig:"):
         raise FileNotFoundError("No verified server mount mapping for this recording")
     if not isinstance(relative, str) or not relative or "\x00" in relative:
         raise ValueError("Invalid relative path")
     pieces = Path(relative).parts
-    if (relative.startswith("/") or len(pieces) > 9 or
+    if (Path(relative).is_absolute() or Path(relative).drive or relative.startswith(("/", "\\")) or len(pieces) > 9 or
             any(part in ("..", ".", "") for part in pieces) or
             not relative.lower().endswith(".mp4")):
         raise ValueError("Video path must be an MP4 within the selected directory")
@@ -261,7 +270,7 @@ def _find_source(root_name, relative, expected_size):
         except (OSError, ValueError):
             return None
 
-    if CONFIGURED_ROOT is not None:
+    if CONFIGURED_ROOT is not None or root_name.startswith("pig:"):
         resolved = validated(locate_series_root(root_name))
         if resolved is None:
             raise FileNotFoundError("Video not found within configured source")
