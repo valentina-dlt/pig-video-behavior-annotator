@@ -3640,24 +3640,6 @@
     // retry the remounted share without a picker, reload, or folder rescan.
     // Do not touch a successfully loaded recording or the saved review data.
     window.addEventListener("pig-source-reconnected",()=>{ if(!loadedVideoId && !isVideoLoading && !switchingPig) restoreRememberedFolder().catch(()=>{}); });
-    let backgroundReconnectBusy = false;
-    window.setInterval(async () => {
-      if (pigWorkspace.reviewer || !["17","28"].includes(activePig) || loadedVideoId ||
-          isVideoLoading || switchingPig || backgroundReconnectBusy) return;
-      backgroundReconnectBusy = true;
-      try {
-        const status = await fetch("/api/network-folder?root=" +
-          encodeURIComponent("Pens 1-12- Litter 2 and 3- Jan 23 onwards"),
-          {cache:"no-store"});
-        if (status.ok && !loadedVideoId && !isVideoLoading)
-          await restoreServerNetworkFolder();
-      } catch (error) {
-        // The LaunchAgent also retries while offline; avoid alert spam.
-        console.debug("University network not ready for auto-reconnection:", error);
-      } finally {
-        backgroundReconnectBusy = false;
-      }
-    }, 30000);
     window.addEventListener("beforeunload", () => { if (!switchingPig) saveDraft(true); });
   </script>
 
@@ -3690,7 +3672,7 @@
  document.getElementById("closeRecordings").onclick=()=>document.getElementById("toggleWorklist").click();
  button.onclick=async()=>{try{const r=await fetch("/api/open-workspace",{method:"POST"});const d=await r.json();if(!r.ok)throw Error(d.error); }catch(e){alert(e.message)}};
 })();
-</script><script src="project-guide.js?v=1"></script><script src="source-monitor.js?v=1"></script><script>
+</script><script src="project-guide.js?v=1"></script><script src="source-monitor.js?v=2"></script><script>
 document.getElementById("desktopShortcut").onclick=async()=>{const b=document.getElementById("desktopShortcut"),s=document.getElementById("shortcutStatus");b.disabled=true;try{const r=await fetch("/api/desktop-shortcut",{method:"POST"}),d=await r.json();if(!r.ok)throw Error(d.error);s.textContent=d.message;}catch(e){s.textContent="Shortcut not created. "+e.message+" — Mac: make an alias of Open Pig Annotator.command in Finder and move it to Desktop. Windows: right-click Open Pig Annotator.bat → Send to → Desktop (create shortcut).";}finally{b.disabled=false;}};
 </script></body>
 </html>
