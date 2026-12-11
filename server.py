@@ -53,6 +53,24 @@ def paths_for(pig):
     directory = DATA_DIR / ("pig_" + pig)
     return directory / "session.json", directory / ("pig_" + pig + "_seizure_details.csv")
 
+def source_path(root):
+    if not re.fullmatch(r"source:[a-f0-9]{64}", root or ""):
+        raise ValueError("Invalid saved source ID")
+    record=DATA_DIR/"video_sources"/(root[7:]+".json")
+    if not record.is_file():
+        raise FileNotFoundError("Original annotation source is not registered in this workspace")
+    return json.loads(record.read_text(encoding="utf-8"))["path"]
+
+network_video_stream.SOURCE_LOOKUP=source_path
+
+def selected_source(pig):
+    session,_=paths_for(pig)
+    pointer=session.parent/"source.json"
+    if pointer.is_file():
+        root=json.loads(pointer.read_text(encoding="utf-8"))["root"]
+        return {"root":root,"path":Path(source_path(root)).as_posix(),"custom":True}
+    return {"root":network_video_stream.SERIES,"path":Path(VIDEO_LIBRARY).as_posix() if VIDEO_LIBRARY else "", "custom":False}
+
 def list_pigs():
     return sorted(p.name[4:] for p in DATA_DIR.glob("pig_*") if p.is_dir())
 
@@ -157,15 +175,20 @@ class Handler(SimpleHTTPRequestHandler):
             if not SOURCE_HEALTH_LOCK.acquire(blocking=False):
                 return self.respond(200,{"state":"checking"})
             try:
-                relative=parse_qs(parsed.query).get("relative",[""])[0]
-                result=subprocess.run([sys.executable,str(PROJECT_DIR/"source_health.py"),VIDEO_LIBRARY,relative],capture_output=True,text=True,timeout=8)
+                args=parse_qs(parsed.query)
+                relative=args.get("relative",[""])[0]
+                root=args.get("root",[network_video_stream.SERIES])[0]
+                source=source_path(root) if root.startswith("source:") else VIDEO_LIBRARY
+                if not root.startswith("source:") and root!=network_video_stream.SERIES:
+                    raise ValueError("Unknown source")
+                result=subprocess.run([sys.executable,str(PROJECT_DIR/"source_health.py"),source,relative],capture_output=True,text=True,timeout=8)
                 if result.returncode:
                     return self.respond(200,{"state":"unknown","message":"Connection check could not run."})
                 return self.respond(200,json.loads(result.stdout))
             except subprocess.TimeoutExpired:
                 return self.respond(200,{"state":"unavailable","message":"Video source did not respond to a read-only check."})
             except (OSError,ValueError) as exc:
-                return self.respond(200,{"state":"unknown","message":str(exc)})
+                return self.respond(200,{"state":"unavailable","message":str(exc)})
             finally:
                 SOURCE_HEALTH_LOCK.release()
         if parsed.path == "/api/network-folder":
@@ -267,6 +290,11 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.wfile.write(body)
             except ValueError as exc:
                 return self.respond(400, {"error": str(exc)})
+        if parsed.path == "/api/pig-source":
+            try:
+                return self.respond(200,selected_source(parse_qs(parsed.query).get("pig",[""])[0]))
+            except (OSError,ValueError,KeyError) as exc:
+                return self.respond(400,{"error":str(exc)})
         if parsed.path == "/api/pigs":
             return self.respond(200, {"pigs": list_pigs(), "legacy": (DATA_DIR / "session.json").exists()})
         if parsed.path != "/api/session":
@@ -370,6 +398,32 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.respond(400,{"error":str(exc)})
         if (REVIEWER or WORKSPACE_SETTINGS.get("scope_required") or self.headers.get("X-Pig-Workspace")) and self.headers.get("X-Pig-Workspace") != WORKSPACE_SCOPE:
             return self.respond(409,{"error":"Workspace changed. Reload this tab before saving."})
+        if self.path == "/api/pig-source":
+            if urlsplit(self.headers.get("Origin","")).netloc not in ("127.0.0.1:8765","localhost:8765"):
+                return self.respond(403,{"error":"Local application only"})
+            try:
+                length=int(self.headers.get("Content-Length","0"))
+                if not 0<length<=16384: raise ValueError("Invalid source request")
+                packet=json.loads(self.rfile.read(length))
+                session,_=paths_for(str(packet["pig"]))
+                path=Path(str(packet["path"])).expanduser()
+                if not path.is_absolute(): raise ValueError("Choose an absolute video folder")
+                path=path.resolve(strict=True)
+                if not path.is_dir(): raise ValueError("Choose a readable video folder")
+                if path==DATA_DIR or DATA_DIR in path.parents or path in DATA_DIR.parents:
+                    raise ValueError("The original video source must be separate from the research save folder")
+                if path==PROJECT_DIR or PROJECT_DIR in path.parents or path in PROJECT_DIR.parents:
+                    raise ValueError("The original video source must be separate from the application folder")
+                with os.scandir(path) as entries: next(entries,None)
+                key=hashlib.sha256(os.path.normcase(str(path)).encode("utf-8")).hexdigest()
+                root="source:"+key
+                record=DATA_DIR/"video_sources"/(key+".json")
+                if not record.exists():
+                    atomic_write(record,json.dumps({"path":str(path)},ensure_ascii=False).encode("utf-8"))
+                atomic_write(session.parent/"source.json",json.dumps({"root":root}).encode("utf-8"))
+                return self.respond(200,selected_source(str(packet["pig"])))
+            except (OSError,ValueError,TypeError,KeyError) as exc:
+                return self.respond(400,{"error":str(exc)})
         if self.path == "/api/desktop-shortcut":
             if urlsplit(self.headers.get("Origin","")).netloc not in ("127.0.0.1:8765","localhost:8765"):
                 return self.respond(403,{"error":"Local application only"})
