@@ -176,6 +176,6 @@ main{flex:1;min-height:0;padding:6px 10px 9px}
  catch(e){path.textContent="Save location could not be verified";button.disabled=true;}
  button.onclick=async()=>{try{const r=await fetch("/api/open-workspace",{method:"POST"});const d=await r.json();if(!r.ok)throw Error(d.error); }catch(e){alert(e.message)}};
 })();
-</script><script src="project-guide.js?v=1"></script><script src="source-monitor.js?v=1"></script><script>
+</script><script src="project-guide.js?v=1"></script><script src="source-monitor.js?v=2"></script><script>
 document.getElementById("desktopShortcut").onclick=async()=>{const b=document.getElementById("desktopShortcut"),s=document.getElementById("shortcutStatus");b.disabled=true;try{const r=await fetch("/api/desktop-shortcut",{method:"POST"}),d=await r.json();if(!r.ok)throw Error(d.error);s.textContent=d.message;}catch(e){s.textContent="Shortcut not created. "+e.message+" — Mac: make an alias of Open Pig Annotator.command in Finder and move it to Desktop. Windows: right-click Open Pig Annotator.bat → Send to → Desktop (create shortcut).";}finally{b.disabled=false;}};
 </script></html>
