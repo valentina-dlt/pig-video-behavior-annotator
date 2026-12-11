@@ -1,0 +1,88 @@
+/* Shared read-only source monitor for both application pages. */
+(() => {
+  const info=window.pigWorkspace;
+  if(!info || info.needs_setup || (info.reviewer && !info.video_root)) return;
+  let busy=false, unavailable=false, dismissed=false, lastCheck=0, timer=null, currentState="checking";
+  const badge=document.createElement("button");
+  badge.type="button";badge.id="sourceConnection";badge.textContent="Source …";badge.title="Check video source connection";
+  const bar=document.querySelector(".header-main")||document.querySelector(".header-right .header-actions");
+  if(!bar)return;
+  bar.append(badge);
+  const dialog=document.createElement("dialog");
+  dialog.className="source-dialog";
+  dialog.setAttribute("aria-labelledby","sourceDialogTitle");
+  dialog.innerHTML='<div class="source-heading"><strong id="sourceDialogTitle">Reconnect video source</strong><button type="button" data-close aria-label="Close">×</button></div><p>Videos cannot be read. Reconnect the datastore manually, then retry.</p><div id="sourceSteps"></div><details><summary>Connection details</summary><div id="sourceDetail"></div></details><div class="source-actions"><button type="button" data-close>Later</button><button type="button" id="sourceRetry">Check connection</button></div><div id="sourceResult" role="status"></div>';
+  document.body.append(dialog);
+  const steps=dialog.querySelector("#sourceSteps");
+  if(info.platform==="win32"){
+    steps.textContent="1. Connect to the university network or VPN. 2. In File Explorer, reconnect your mapped network drive or open the datastore share. 3. Check connection here.";
+  }else{
+    steps.textContent="1. Connect to the university network or VPN. 2. Finder → Go → Connect to Server (⌘K). Reopen your datastore share. 3. Check connection here.";
+  }
+  if(!info.video_root && info.platform==="darwin"){
+    const address=document.createElement("div");
+    address.textContent="Datastore: smb://cmvm.datastore.ed.ac.uk/cmvm";
+    address.style.cssText="font-size:12px;overflow-wrap:anywhere;margin:8px 0";
+    steps.append(address);
+  }
+  if(info.video_root){
+    const address=document.createElement("div");
+    address.textContent="Source: "+info.video_root;
+    address.style.cssText="font-size:12px;overflow-wrap:anywhere;margin:8px 0";
+    steps.append(address);
+  }
+  const style=document.createElement("style");
+  style.textContent="#sourceConnection{font-size:11px!important;min-height:24px!important;padding:3px 7px!important;white-space:nowrap}#sourceConnection[data-state=unavailable]{color:#9a3228;border-color:#c88e85;background:#fff5f2}#sourceConnection[data-state=connected]{color:#286747}.source-dialog{width:min(440px,calc(100vw - 24px));box-sizing:border-box;padding:16px;background:#fff;color:#202724;border:1px solid #d5dbd6;border-radius:10px;font:14px/1.45 system-ui;box-shadow:0 14px 48px #0003}.source-dialog::backdrop{background:#0007}.source-heading,.source-actions{display:flex;align-items:center;justify-content:space-between;gap:8px}.source-heading strong{font-size:16px}.source-heading button{padding:2px 8px;font-size:20px}.source-dialog details{font-size:12px;margin:12px 0;overflow-wrap:anywhere}.source-actions{justify-content:flex-end}#sourceResult{font-size:12px;margin-top:8px}";
+  document.head.append(style);
+  function show(){
+    if(!dialog.open && !document.querySelector("dialog[open]"))dialog.showModal();
+  }
+  function close(){dismissed=true;if(dialog.open)dialog.close();}
+  for(const button of dialog.querySelectorAll("[data-close]"))button.onclick=close;
+  dialog.addEventListener("cancel",()=>{dismissed=true;});
+  window.addEventListener("keydown",e=>{if(dialog.open){e.stopImmediatePropagation();if(e.key==="Escape"){e.preventDefault();close();}}},true);
+  async function check(force=false,relative=""){
+    if(busy || (!force && Date.now()-lastCheck<12000))return;
+    busy=true;lastCheck=Date.now();
+    const retry=dialog.querySelector("#sourceRetry");
+    retry.disabled=true;dialog.querySelector("#sourceResult").textContent="Checking read-only access…";
+    try{
+      const query=relative?"?relative="+encodeURIComponent(relative):"";
+      const r=await fetch("/api/source-health"+query,{cache:"no-store"});
+      if(!r.ok)throw Error("Health check unavailable");
+      const d=await r.json();
+      if(d.state==="checking"){lastCheck=0;return;}
+      currentState=d.state;
+      badge.dataset.state=d.state;
+      badge.textContent=d.state==="connected"?"Source ✓":d.state==="unavailable"?"Reconnect source":d.state==="folder_only"?"Source folder ✓":"Source ?";
+      badge.title=d.message||"Check video source";
+      dialog.querySelector("#sourceDetail").textContent=d.message||"";
+      dialog.querySelector("#sourceResult").textContent=d.state==="connected"?"Read-only video access restored. Retry the video or export.":d.state==="folder_only"?"Folder reachable; video access not yet verified.":d.state==="unavailable"?"Still unavailable. Reconnect manually, then check again.":"Could not verify source access.";
+      if(d.state==="unavailable"){
+        if(!unavailable){dismissed=false;unavailable=true;}
+        if(!dismissed)show();
+      }else if(d.state==="connected"){
+        const recovered=unavailable;
+        unavailable=false;dismissed=false;
+        if(recovered)window.dispatchEvent(new CustomEvent("pig-source-reconnected"));
+        if(dialog.open){dialog.querySelector("#sourceDialogTitle").textContent="Video source connected";dialog.querySelector("#sourceRetry").textContent="Check again";}
+      }
+    }catch(e){badge.textContent="Source ?";badge.title="Could not check the local server";dialog.querySelector("#sourceResult").textContent="Local server check unavailable.";}
+    finally{busy=false;retry.disabled=false;}
+  }
+  badge.onclick=()=>{dismissed=false;if(currentState==="unavailable")show();check(true);};
+  dialog.querySelector("#sourceRetry").onclick=()=>check(true);
+  window.pigCheckSource=()=>check(true);
+  const priorFetch=window.fetch.bind(window);
+  window.fetch=async(url,options)=>{
+    const response=await priorFetch(url,options);
+    if(!response.ok && /^\/api\/(network-folder|network-catalogue|network-video|crop-preview|export)(\?|$)/.test(String(url)))check(true);
+    return response;
+  };
+  document.addEventListener("error",e=>{if(e.target instanceof HTMLVideoElement)check(true);},true);
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden)check(true);});
+  window.addEventListener("focus",()=>check());
+  window.addEventListener("online",()=>check(true));
+  check(true);timer=setInterval(()=>{if(!document.hidden)check();},30000);
+  window.addEventListener("pagehide",()=>clearInterval(timer),{once:true});
+})();
