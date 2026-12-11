@@ -176,4 +176,4 @@ main{flex:1;min-height:0;padding:6px 10px 9px}
  catch(e){path.textContent="Save location could not be verified";button.disabled=true;}
  button.onclick=async()=>{try{const r=await fetch("/api/open-workspace",{method:"POST"});const d=await r.json();if(!r.ok)throw Error(d.error); }catch(e){alert(e.message)}};
 })();
-</script><script src="project-guide.js?v=1"></script></html>
+</script><script src="project-guide.js?v=1"></script><script src="source-monitor.js?v=1"></script></html>
