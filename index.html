@@ -1229,8 +1229,8 @@
     let switchingPig = false;
     let selectedSource = {root:pigWorkspace.series,path:pigWorkspace.video_root||"",custom:false};
     let loadedSourceRoot="", loadedSourceRelative="";
-    let sourceSelectionBusy=false;
-    window.pigActiveSource=()=>selectedSource.root||pigWorkspace.series;
+    let sourceSelectionBusy=false, sourceSelectionReady=false;
+    window.pigActiveSource=()=>sourceSelectionReady?(selectedSource.root||pigWorkspace.series):null;
     const pigDraftKey = () => pigWorkspaceKey("pigVideoAnnotatorDraft-" + activePig);
     const pigFinishedKey = () => pigWorkspaceKey("pigVideoTrackerFinished-" + activePig);
     function updatePigPaths() {
@@ -1689,6 +1689,8 @@
         "output_clip_file",
         "ffmpeg_command",
         "source_path",
+        "source_root",
+        "source_relative",
         "common_video_folder",
         "video_file",
         "video_size_bytes",
@@ -1720,6 +1722,7 @@
         output_clip_file: event.clipFilename,
         ffmpeg_command: event.ffmpegCommand,
         ...meta,
+        source_root:"",source_relative:"",source_path:"",common_video_folder:"",video_file:"",
         ...(event.sourceMetadata || {})
       }));
       return [
@@ -2007,7 +2010,7 @@
 
     // Cache the discovered FileSystemFileHandles to avoid costly network rescans
     // after browser reloads and GitHub updates. Annotation records are untouched.
-    const catalogueKey = () => "video-catalogue-pig-" + activePig;
+    const catalogueKey = () => pigWorkspaceKey("video-catalogue-pig-" + activePig+(selectedSource.custom?"-"+selectedSource.root:""));
     async function readVideoCatalogue() {
       const db = await folderDatabase();
       return new Promise((resolve, reject) => {
@@ -2208,7 +2211,7 @@
           }
         }
       }
-      if (!items.length) throw Error("No matching recordings found in the mounted review-week folder.");
+      if (!items.length) throw Error("No recordings in the selected review dates.");
       VIDEO_ROOT = rootLabel; // Stable legacy IDs, not a real mount pathname.
       els.commonFolder.value = rootStatus.mount + "/";
       updatePigPaths();
@@ -2537,7 +2540,7 @@
           source:delivery
         });
         currentQueueIndex = index;
-        loadedSourceRoot=selectedSource.custom ? selectedSource.root : (pigWorkspace.series||VIDEO_ROOT.split("/").filter(Boolean).pop());
+        loadedSourceRoot=selectedSource.custom ? selectedSource.root : VIDEO_ROOT.split("/").filter(Boolean).pop();
         loadedSourceRelative=item.relative || (item.path?.startsWith(VIDEO_ROOT)?item.path.slice(VIDEO_ROOT.length):item.name);
         loadedVideoId = videoIdentity(item.path || item.name || item.file?.name);
         if (resumeVideo && resumeVideo.id === loadedVideoId) {
@@ -2769,6 +2772,7 @@
         description: row.detection_notes || "",
         clipFilename: row.output_clip_file || "",
         ffmpegCommand: row.ffmpeg_command || "",
+        sourceMetadata:Object.fromEntries(["source_path","source_root","source_relative","common_video_folder","video_file","video_size_bytes","video_duration_seconds","reviewer","animal_id","pig_id","age_at_event","event_date","session_label"].map(key=>[key,row[key]||""])),
         loggedAt: row.logged_at_iso || new Date().toISOString()
       }));
     }
@@ -2983,7 +2987,7 @@
       const r=await fetch("/api/pig-source?pig="+encodeURIComponent(activePig),{cache:"no-store"});
       const d=await r.json();
       if(!r.ok)throw Error(d.error||"Could not read video source");
-      selectedSource=d;
+      selectedSource=d;sourceSelectionReady=true;
       if(d.custom) VIDEO_ROOT=d.path.replace(/\/$/,"")+"/";
       document.getElementById("pigSourcePath").value=d.path||"Default video library";
       document.getElementById("pigSourcePath").title=d.path||"Default video library";
@@ -3008,6 +3012,7 @@
         if(diskSaving || !await flushDiskSave())throw Error("Current session was not saved; folder unchanged.");
         const r=await fetch("/api/pig-source",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pig,path:chosen.path})});
         const d=await r.json();if(!r.ok)throw Error(d.error);
+        if(d.root===selectedSource.root){update("This source folder is already selected.");return;}
         // Do not reset state.events or trackerFinished. They belong to the animal.
         ++videoLoadRequest;loadedVideoId="";loadedSourceRoot="";loadedSourceRelative="";
         videoQueue=[];trackerRows=[];currentQueueIndex=-1;resumeVideo=null;currentWatchPosition=null;
@@ -3017,8 +3022,8 @@
         renderQueue();renderTracker();
         await readSelectedSource();
         saveDraft(true);
-        await restoreServerNetworkFolder(true);
-        update("Video source changed. Previous annotations and finished-video marks retained.");
+        try{await restoreServerNetworkFolder(true);update("Video source changed. Previous annotations and finished-video marks retained.");}
+        catch(e){update("Video folder saved. "+e.message+" Check the review dates or reconnect the source.");}
       }catch(e){update("Video source: "+e.message);alert(e.message);}
       finally{button.disabled=false;sourceSelectionBusy=false;}
     }
@@ -3036,7 +3041,7 @@
       switchingPig = true;
       try {
         activePig = pig;
-        selectedSource={root:pigWorkspace.series,path:pigWorkspace.video_root||"",custom:false};
+        sourceSelectionReady=false;selectedSource={root:pigWorkspace.series,path:pigWorkspace.video_root||"",custom:false};
         localStorage.setItem(pigWorkspaceKey("pigLastActiveAnimal"), pig);
         VIDEO_ROOT = pigWorkspace.video_root ? pigWorkspace.video_root.replace(/\/$/,"") + "/" : "/Volumes/Pens 1-12- Litter 2 and 3- Jan 23 onwards/";
         els.pigWeekEnd.value = pigWorkspace.reviewer ? new Date().toISOString().slice(0,10)+"T23:59" : pig === "28" ? "2023-02-18T23:59" : "2023-03-09T05:59";
@@ -3067,8 +3072,8 @@
         document.getElementById("pigWeekEnd").focus();
       } catch (err) { alert(err.message); }
     });
-    els.pigWeekEnd.addEventListener("change", () => {
-      try { updatePigPaths(); buildTracker(); saveDraft(true); }
+    els.pigWeekEnd.addEventListener("change", async () => {
+      try { updatePigPaths(); buildTracker(); saveDraft(true); if(selectedSource.custom&&!sourceSelectionBusy&&!isVideoLoading&&!switchingPig)await loadPresetWeek(); }
       catch (err) { alert(err.message); }
     });
     document.getElementById("openPigFolder").addEventListener("click", () => {
