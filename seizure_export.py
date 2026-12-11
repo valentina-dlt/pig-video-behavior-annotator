@@ -85,7 +85,7 @@ def validate(groups, raw_sessions):
     return result
 
 def executable(name):
-    for p in (shutil.which(name), str(Path.home()/".local"/"bin"/name), "/opt/homebrew/bin/"+name, "/usr/local/bin/"+name, "/usr/bin/"+name):
+    for p in (shutil.which(name), str(Path.home()/".local"/"bin"/name), str(Path(os.environ.get("LOCALAPPDATA",str(Path.home())))/"PiG Annotator"/"bin"/(name+".exe")), "/opt/homebrew/bin/"+name, "/usr/local/bin/"+name, "/usr/bin/"+name):
         if p and os.path.isfile(p) and os.access(p,os.X_OK):
             return p
     raise RuntimeError(name+" not found. Install FFmpeg and FFprobe (Homebrew or standalone binaries in ~/.local/bin), then retry.")
@@ -96,9 +96,9 @@ def available():
     except RuntimeError as exc:
         return {"available":False,"error":str(exc)}
 
-def run(args, timeout=1800, env=None):
-    p=subprocess.run(args,stdout=subprocess.PIPE,stderr=subprocess.PIPE, text=True,timeout=timeout,env=env)
-    if p.returncode or (Path(args[0]).name == "ffmpeg" and p.stderr.strip()):
+def run(args, timeout=1800, env=None, cwd=None):
+    p=subprocess.run(args,stdout=subprocess.PIPE,stderr=subprocess.PIPE, text=True,timeout=timeout,env=env,cwd=cwd)
+    if p.returncode or (Path(args[0]).stem.lower() == "ffmpeg" and p.stderr.strip()):
         raise RuntimeError(Path(args[0]).name+": "+p.stderr.strip()[-1800:])
     return p.stdout
 
@@ -201,6 +201,7 @@ def preview_frame(bound,crop,root_lookup=None):
 
 def overlay_font():
     candidates=(
+        str(Path(os.environ.get("WINDIR","C:/Windows"))/"Fonts"/"arial.ttf"),
         "/System/Library/Fonts/Supplemental/Arial.ttf",
         "/System/Library/Fonts/Helvetica.ttc",
         "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
@@ -235,7 +236,10 @@ def render_clip(row, root, settings, ffmpeg, ffprobe):
     audio=settings["audio"] and any(s["info"]["audio"] for s in segments)
     out=root/row["path"];out.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="pigclip-") as tmp:
-        tmp=Path(tmp);font=overlay_font() if settings["labels"] else None;env=overlay_environment(tmp,font) if font else None;left=tmp/"left.txt";left.write_text(f"Pig {row['pig']} · {row['seq']}",encoding="utf-8")
+        tmp=Path(tmp);font=overlay_font() if settings["labels"] else None;env=overlay_environment(tmp,font) if font else None;left=tmp/"left.txt";
+        if font:
+            shutil.copy2(font,tmp/("overlay"+font.suffix)); font=tmp/("overlay"+font.suffix)
+        left.write_text(f"Pig {row['pig']} · {row['seq']}",encoding="utf-8")
         parts=[]
         for i,s in enumerate(segments):
             part=tmp/f"part{i:03}.mp4";parts.append(part)
@@ -245,9 +249,9 @@ def render_clip(row, root, settings, ffmpeg, ffprobe):
                 epoch=(s["base"]/1000+s["start"])
                 right.write_text("%{pts:gmtime:"+f"{epoch:.3f}"+":%Y-%m-%d %H\\:%M\\:%S}",encoding="utf-8")
                 size=max(12,min(32,cw//32,ch//12))
-                common=f":fontfile=\'{filter_escape(font)}\':fontcolor=white:fontsize={size}:box=1:boxcolor=black@0.65:boxborderw=4:y=8"
-                filters.append("drawtext=textfile='"+filter_escape(left)+"'"+common+":x=8")
-                filters.append("drawtext=textfile='"+filter_escape(right)+"'"+common+":x=w-tw-8")
+                common=f":fontfile=\'{filter_escape(font.name)}\':fontcolor=white:fontsize={size}:box=1:boxcolor=black@0.65:boxborderw=4:y=8"
+                filters.append("drawtext=textfile='"+filter_escape(left.name)+"'"+common+":x=8")
+                filters.append("drawtext=textfile='"+filter_escape(right.name)+"'"+common+":x=w-tw-8")
             cmd=[ffmpeg,"-hide_banner","-loglevel","error","-nostdin","-y","-ss",f"{s['start']:.6f}","-i",str(s["path"])]
             if audio and not s["info"]["audio"]:
                 cmd+=["-f","lavfi","-i","anullsrc=r=48000:cl=stereo"]
@@ -257,7 +261,7 @@ def render_clip(row, root, settings, ffmpeg, ffprobe):
             else:
                 cmd+=["-an"]
             cmd += ["-movflags","+faststart",str(part)]
-            run(cmd,env=env)
+            run(cmd,env=env,cwd=str(tmp))
         staged=out.with_suffix(".partial.mp4")
         try:
             if len(parts)==1:
