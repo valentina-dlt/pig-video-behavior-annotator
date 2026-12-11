@@ -59,6 +59,8 @@
       dialog.querySelector("#sourceDetail").textContent=d.message||"";
       dialog.querySelector("#sourceResult").textContent=d.state==="connected"?"Read-only video access restored. Retry the video or export.":d.state==="folder_only"?"Folder reachable; video access not yet verified.":d.state==="unavailable"?"Still unavailable. Reconnect manually, then check again.":"Could not verify source access.";
       if(d.state==="unavailable"){
+        dialog.querySelector("#sourceDialogTitle").textContent="Reconnect video source";
+        dialog.querySelector("#sourceRetry").textContent="Check connection";
         if(!unavailable){dismissed=false;unavailable=true;}
         if(!dismissed)show();
       }else if(d.state==="connected"){
@@ -70,7 +72,7 @@
     }catch(e){badge.textContent="Source ?";badge.title="Could not check the local server";dialog.querySelector("#sourceResult").textContent="Local server check unavailable.";}
     finally{busy=false;retry.disabled=false;}
   }
-  badge.onclick=()=>{dismissed=false;if(currentState==="unavailable")show();check(true);};
+  badge.onclick=()=>{dismissed=false;show();check(true);};
   dialog.querySelector("#sourceRetry").onclick=()=>check(true);
   window.pigCheckSource=()=>check(true);
   const priorFetch=window.fetch.bind(window);
