@@ -888,7 +888,7 @@
 <h1 class="workspace-title"><select id="workspaceSwitch" aria-label="Switch workspace"><option value="/" selected>PiG Annotator</option><option value="/processing.html">Seizure Processing</option></select></h1>
 <button id="projectHelp" type="button" aria-label="Project workflow guide" title="How to use PiG Annotator">i</button>
 <select id="activePig" aria-label="Active pig"><option value="17">Pig 17</option></select>
-<details class="save-menu"><summary id="autosaveStatus" class="autosave-pill" role="status" aria-live="polite">Autosave on</summary><div class="settings-popover save-popover"><div id="compactSavePath">Checking save location…</div><div id="compactSaveTime" class="subtle"></div><button id="saveSession" type="button">Save Now</button><button type="button" id="quickOpenSave">Open in Finder</button></div></details>
+<details class="save-menu"><summary id="autosaveStatus" class="autosave-pill" role="status" aria-live="polite">Autosave on</summary><div class="settings-popover save-popover"><div id="compactSavePath">Checking save location…</div><div id="compactSaveTime" class="subtle"></div><button id="saveSession" type="button">Save Now</button><button type="button" id="quickOpenSave">Open save folder</button></div></details>
 <button id="focusMode" type="button" aria-pressed="false" title="Maximize video; Escape returns to normal layout">Focus mode</button>
 <button id="toggleWorklist" type="button" aria-expanded="false" aria-controls="setupPanel">Videos ▸</button>
 <button id="updateFromGithub" type="button" title="Safely save this pig and pull the newest GitHub code">Update</button>
@@ -1525,7 +1525,7 @@
 
     function fullVideoPath(value) {
       const path = String(value || "");
-      if (!path || path.startsWith("/")) return path;
+      if (!path || path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path)) return path.replace(/\\/g,"/");
       const rootName = VIDEO_ROOT.split("/").filter(Boolean).pop();
       const relativePath = path.startsWith(`${rootName}/`) ? path.slice(rootName.length + 1) : path;
       return `${VIDEO_ROOT}${relativePath}`;
