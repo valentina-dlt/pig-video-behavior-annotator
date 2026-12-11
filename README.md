@@ -23,7 +23,7 @@ The Source indicator checks read-only video access at startup, after returning f
 ## First project
 
 1. Create a workspace in a dedicated local folder, enter a reviewer ID and choose the original video directory (mounted network or local folder).
-2. Settings → Manage animals: select or add an animal and set the review-week end. Settings → Video library: connect or refresh videos.
+2. Settings → Manage animals: select or add an animal, set the review-week end and Browse to its current video source. Change the folder whenever the animal moves; existing events and finished marks remain saved. Each new annotation records its original source. Consolidation, crop previews and exports use that recording, not the currently selected folder. If an episode crosses different camera folders, split and verify the crops separately. Settings → Video library: refresh the current videos.
 3. Annotate using buttons or shortcuts. Videos load in sequence; Finish + next records completion. Click Saved to see the durable save folder.
 4. Seizure Processing → Consolidate: group markers, set onset and offset, draw a crop and confirm.
 5. Review: verify confirmed episodes and crops (Verify All is available).
