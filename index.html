@@ -896,7 +896,7 @@
 </div>
 <div id="sessionToolbar" class="settings-popover" hidden>
 <div class="menu-heading">Settings <button type="button" id="closeSettings">Close</button></div>
-<details open><summary>Workspace</summary><div id="workspaceLocation" style="font-size:12px;overflow-wrap:anywhere;padding:4px 10px"><span id="workspacePath">Checking save location…</span> <button id="openWorkspace" type="button">Open save folder</button></div><button id="openPigFolder" type="button">View pig files</button><button id="changeWorkspace" type="button">Create / open workspace</button><div id="reviewerIdentity" class="subtle"></div></details>
+<details open><summary>Workspace</summary><div id="workspaceLocation" style="font-size:12px;overflow-wrap:anywhere;padding:4px 10px"><span id="workspacePath">Checking save location…</span> <button id="openWorkspace" type="button">Open save folder</button><button id="desktopShortcut" type="button">Create desktop shortcut</button><div id="shortcutStatus" class="subtle" role="status"></div></div><button id="openPigFolder" type="button">View pig files</button><button id="changeWorkspace" type="button">Create / open workspace</button><div id="reviewerIdentity" class="subtle"></div></details>
 <details><summary>Video library</summary><div class="video-toolbar">
         <div class="file-zone" id="dropZone">
           <strong>Load the one-week video set</strong>
@@ -3639,6 +3639,7 @@
     // When the laptop returns to a campus network/VPN after this tab opened,
     // retry the remounted share without a picker, reload, or folder rescan.
     // Do not touch a successfully loaded recording or the saved review data.
+    window.addEventListener("pig-source-reconnected",()=>{ if(!loadedVideoId && !isVideoLoading && !switchingPig) restoreRememberedFolder().catch(()=>{}); });
     let backgroundReconnectBusy = false;
     window.setInterval(async () => {
       if (pigWorkspace.reviewer || !["17","28"].includes(activePig) || loadedVideoId ||
@@ -3689,5 +3690,7 @@
  document.getElementById("closeRecordings").onclick=()=>document.getElementById("toggleWorklist").click();
  button.onclick=async()=>{try{const r=await fetch("/api/open-workspace",{method:"POST"});const d=await r.json();if(!r.ok)throw Error(d.error); }catch(e){alert(e.message)}};
 })();
-</script><script src="project-guide.js?v=1"></script><script src="source-monitor.js?v=1"></script></body>
+</script><script src="project-guide.js?v=1"></script><script src="source-monitor.js?v=1"></script><script>
+document.getElementById("desktopShortcut").onclick=async()=>{const b=document.getElementById("desktopShortcut"),s=document.getElementById("shortcutStatus");b.disabled=true;try{const r=await fetch("/api/desktop-shortcut",{method:"POST"}),d=await r.json();if(!r.ok)throw Error(d.error);s.textContent=d.message;}catch(e){s.textContent="Shortcut not created. "+e.message+" — Mac: make an alias of Open Pig Annotator.command in Finder and move it to Desktop. Windows: right-click Open Pig Annotator.bat → Send to → Desktop (create shortcut).";}finally{b.disabled=false;}};
+</script></body>
 </html>
