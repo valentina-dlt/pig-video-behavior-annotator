@@ -1,138 +1,122 @@
-$ErrorActionPreference='Stop'
+$ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
-$repo='https://github.com/valentina-dlt/pig-video-behavior-annotator.git'
-$homeDir=Join-Path $env:LOCALAPPDATA 'PiG Annotator'
-$dest=Join-Path $homeDir 'app'
-$docs=[Environment]::GetFolderPath('MyDocuments')
-$setupLog=Join-Path $homeDir 'setup.log'
-New-Item -ItemType Directory -Force -Path $homeDir | Out-Null
-if(!$env:PIG_SETUP_FILE){$env:PIG_SETUP_FILE=$PSCommandPath}
-function Tell($message){[void][Windows.Forms.MessageBox]::Show($message,'PiG Annotator Setup')}
-function Step($message){Write-Host $message; Add-Content -LiteralPath $setupLog -Value $message}
-function Refresh-Path {
- $env:Path=[Environment]::GetEnvironmentVariable('Path','Machine')+';'+[Environment]::GetEnvironmentVariable('Path','User')+';'+$env:Path
+$repo = 'https://github.com/valentina-dlt/pig-video-behavior-annotator.git'
+$docs = [Environment]::GetFolderPath('MyDocuments')
+$dest = Join-Path $docs 'PiG-Annotator'
+$local = Join-Path $env:LOCALAPPDATA 'PiG Annotator'
+function Notify($msg) {
+    [void][System.Windows.Forms.MessageBox]::Show($msg, 'PiG Annotator')
 }
-function Find-Git {
- $cmd=Get-Command git.exe -ErrorAction SilentlyContinue
- if($cmd){return $cmd.Source}
- foreach($p in @("$env:LOCALAPPDATA\Programs\Git\cmd\git.exe","$env:ProgramFiles\Git\cmd\git.exe")){if(Test-Path -LiteralPath $p){return $p}}
+function RefreshPath {
+    $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User') + ';' + $env:Path
 }
-function Find-Python {
- $candidates=@()
- $py=Get-Command py.exe -ErrorAction SilentlyContinue
- if($py){$candidates+=@(@{exe=$py.Source;args=@('-3')})}
- $p=Get-Command python.exe -ErrorAction SilentlyContinue
- if($p -and $p.Source -notlike '*\WindowsApps\*'){$candidates+=@(@{exe=$p.Source;args=@()})}
- foreach($base in @("$env:LOCALAPPDATA\Programs\Python","$env:ProgramFiles")){
-  if(Test-Path $base){Get-ChildItem $base -Directory -Filter 'Python3*' -ErrorAction SilentlyContinue | Sort-Object Name -Descending | ForEach-Object {
-   $p=Join-Path $_.FullName 'python.exe'
-   if(Test-Path $p){$candidates+=@(@{exe=$p;args=@()})}
-  }}
- }
- foreach($c in $candidates){
-  try{$exe=$c.exe;$a=$c.args;$o=& $exe @a -c "import sys; assert sys.version_info >= (3,9); print(sys.executable)" 2>$null
-   if($LASTEXITCODE -eq 0 -and $o){return ($o|Select-Object -Last 1)}
-  }catch{}
- }
+function FindGit {
+    $cmd = Get-Command git.exe -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    foreach ($p in @("$env:LOCALAPPDATA\Programs\Git\cmd\git.exe", "$env:ProgramFiles\Git\cmd\git.exe")) {
+        if (Test-Path -LiteralPath $p) { return $p }
+    }
 }
-function Install-Package($id){
- if(!(Get-Command winget.exe -ErrorAction SilentlyContinue)){throw "Windows Package Manager is unavailable. Ask university IT to install $id, then reopen this setup."}
- Step "Installing $id..."
- & winget.exe install --id $id --exact --scope user --accept-package-agreements --accept-source-agreements | Out-Host
- Refresh-Path
+function FindPython {
+    $cmd = Get-Command py.exe -ErrorAction SilentlyContinue
+    if ($cmd) {
+        try {
+            $p = & $cmd.Source -3 -c "import sys; assert sys.version_info >= (3,9); print(sys.executable)"
+            if ($LASTEXITCODE -eq 0 -and $p -and (Test-Path -LiteralPath $p)) { return $p }
+        } catch {}
+    }
+    $paths = @()
+    $cmd = Get-Command python.exe -ErrorAction SilentlyContinue
+    if ($cmd -and $cmd.Source -notlike '*\WindowsApps\*') { $paths += $cmd.Source }
+    foreach ($base in @("$env:LOCALAPPDATA\Programs\Python", "$env:ProgramFiles")) {
+        if (Test-Path -LiteralPath $base) {
+            foreach ($dir in (Get-ChildItem -LiteralPath $base -Directory -Filter 'Python3*' -ErrorAction SilentlyContinue)) {
+                $paths += (Join-Path $dir.FullName 'python.exe')
+            }
+        }
+    }
+    foreach ($p in $paths) {
+        if (!(Test-Path -LiteralPath $p)) { continue }
+        try {
+            $out = & $p -c "import sys; assert sys.version_info >= (3,9); print(sys.executable)"
+            if ($LASTEXITCODE -eq 0 -and $out -and (Test-Path -LiteralPath $out)) { return $out }
+        } catch {}
+    }
 }
-function Read-Workspace {
- try{return Invoke-RestMethod -Uri 'http://127.0.0.1:8765/api/workspace' -TimeoutSec 2}catch{return $null}
+function InstallPackage($id) {
+    $cmd = Get-Command winget.exe -ErrorAction SilentlyContinue
+    if (!$cmd) { throw "Windows Package Manager unavailable. Ask IT to install $id." }
+    & $cmd.Source install --id $id --exact --scope user --accept-package-agreements --accept-source-agreements | Out-Host
+    RefreshPath
 }
-try{
- Step '1/6 Checking dependencies'
- $git=Find-Git
- if(!$git){Install-Package 'Git.Git';$git=Find-Git}
- if(!$git){throw 'Git installation could not be verified. Ask university IT to install Git for Windows.'}
- $python=Find-Python
- if(!$python){Install-Package 'Python.Python.3.12';$python=Find-Python}
- if(!$python){throw 'Python installation could not be verified. Install Python 3.12 through the university software center, then run setup again.'}
- $env:Path=(Split-Path $git)+';'+(Split-Path $python)+';'+$env:Path
- Step '2/6 Finding existing Git installation'
- $shell=New-Object -ComObject WScript.Shell
- $desktop=[Environment]::GetFolderPath('Desktop')
- $shortcutPath=Join-Path $desktop 'PiG Annotator.lnk'
- $candidates=@($dest,(Join-Path $docs 'PiG-Annotator'),(Split-Path $env:PIG_SETUP_FILE))
- if(Test-Path $shortcutPath){
-  $oldLink=$shell.CreateShortcut($shortcutPath)
-  $candidates+=@($oldLink.WorkingDirectory,(Split-Path $oldLink.TargetPath))
- }
- $old=Read-Workspace
- if($old -and $old.project_dir){$candidates+=$old.project_dir}
- foreach($base in @($docs,(Join-Path $env:USERPROFILE 'Downloads'),$desktop)){
-  if(Test-Path $base){$candidates+=@(Get-ChildItem -LiteralPath $base -Directory -ErrorAction SilentlyContinue | Where-Object {$_.Name -match 'pig.*annotator|annotator.*pig'} | ForEach-Object {$_.FullName})}
- }
- foreach($candidate in ($candidates|Where-Object {$_}|Select-Object -Unique)){
-  if(!(Test-Path -LiteralPath (Join-Path $candidate '.git'))){continue}
-  $remote=& $git -C $candidate remote get-url origin 2>$null
-  if($LASTEXITCODE -eq 0 -and $remote -in @($repo,'https://github.com/valentina-dlt/pig-video-behavior-annotator','git@github.com:valentina-dlt/pig-video-behavior-annotator.git')){
-   $dest=$candidate
-   Step "Reusing Git installation: $dest"
-   break
-  }
- }
- Step 'Checking GitHub access'
- Tell 'If GitHub asks you to sign in, use the account that accepted the PiG Annotator invitation. Setup will continue after sign-in.'
- $env:GIT_TERMINAL_PROMPT='1'
- & $git -c credential.interactive=true ls-remote $repo HEAD | Out-Host
- if($LASTEXITCODE -ne 0){throw 'GitHub access failed. Accept the repository invitation and sign in with that account, then reopen setup. No research data changed.'}
- Step '3/6 Installing application'
- if(Test-Path -LiteralPath $dest){
-  if(!(Test-Path (Join-Path $dest '.git'))){throw "Existing software folder is not a Git clone: $dest. Setup will not overwrite it."}
-  $remote=& $git -C $dest remote get-url origin
-  if($remote -notin @($repo,'https://github.com/valentina-dlt/pig-video-behavior-annotator','git@github.com:valentina-dlt/pig-video-behavior-annotator.git')){throw 'Unexpected Git remote; existing files retained.'}
-  & $git -C $dest pull --ff-only
-  if($LASTEXITCODE -ne 0){throw 'Update failed; existing installation was retained.'}
- }else{
-  $stage=Join-Path $homeDir ('app-install-'+[guid]::NewGuid().ToString('N'))
-  & $git clone $repo $stage
-  if($LASTEXITCODE -ne 0){throw 'Download failed. Reopen setup after checking GitHub access.'}
-  Move-Item -LiteralPath $stage -Destination $dest
- }
- foreach($file in @('launch.py','server.py','recover_windows.py')){
-  if(!(Test-Path -LiteralPath (Join-Path $dest $file))){
-   & $git -C $dest restore --source=HEAD -- $file
-   if($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath (Join-Path $dest $file))){throw "Required application file missing: $file. Research files were not changed."}
-  }
- }
- Set-Content -LiteralPath (Join-Path $dest '.python-path.txt') -Value $python -Encoding UTF8
- Set-Content -LiteralPath (Join-Path $dest '.git-path.txt') -Value $git -Encoding UTF8
- Step '4/6 Finding saved research sessions'
- $old=Read-Workspace
- & $python (Join-Path $dest 'recover_windows.py') --setup-file $env:PIG_SETUP_FILE
- if($LASTEXITCODE -ne 0){throw 'Research recovery needs attention. Existing files have not been removed. See the setup window.'}
- Step '5/6 Checking video export tools'
- if(!(Get-Command ffmpeg.exe -ErrorAction SilentlyContinue) -or !(Get-Command ffprobe.exe -ErrorAction SilentlyContinue)){
-  $choice=[Windows.Forms.MessageBox]::Show('Install FFmpeg for crop previews and exports? Select No to annotate only.','PiG Annotator Setup','YesNo','Question')
-  if($choice -eq 'Yes'){
-   try{Install-Package 'Gyan.FFmpeg'}catch{Tell 'FFmpeg installation was unavailable. Annotation can still work; ask IT for FFmpeg before exporting.'}
-  }
- }
- Step '6/6 Creating desktop shortcut and opening app'
- $shell=New-Object -ComObject WScript.Shell
- $shortcut=$shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'PiG Annotator.lnk'))
- $shortcut.TargetPath=Join-Path $dest 'Open Pig Annotator.bat'
- $shortcut.Arguments=''
- $shortcut.WorkingDirectory=$dest
- $shortcut.Save()
- if($old -and [string]$old.project_dir -ne $dest){
-  Tell 'Setup complete. The previous application server is still running. Save your work and restart Windows, then use the new PiG Annotator desktop shortcut. Old files have been preserved.'
-  exit 0
- }
- & $python (Join-Path $dest 'launch.py')
- if($LASTEXITCODE -ne 0){throw "The application did not start. Send the setup log and $env:TEMP\pig-annotator.log to the maintainer."}
- Tell 'Setup complete. From now on use the PiG Annotator desktop shortcut.'
- exit 0
+function ExistingServer {
+    try { return Invoke-RestMethod -Uri 'http://127.0.0.1:8765/api/workspace' -TimeoutSec 2 } catch { return $null }
 }
-catch {
-    $message = $_.Exception.Message
-    Write-Host $message
-    Add-Content -LiteralPath $setupLog -Value $message
-    Tell ($message + [Environment]::NewLine + 'Setup log: ' + $setupLog)
+try {
+    Write-Host 'Checking dependencies...'
+    $git = FindGit
+    if (!$git) { InstallPackage 'Git.Git'; $git = FindGit }
+    if (!$git) { throw 'Git for Windows could not be verified.' }
+    $python = FindPython
+    if (!$python) { InstallPackage 'Python.Python.3.12'; $python = FindPython }
+    if (!$python) { throw 'Python 3.9 or newer could not be verified.' }
+    $env:Path = (Split-Path $git) + ';' + (Split-Path $python) + ';' + $env:Path
+    $old = ExistingServer
+    if ($old) { Notify 'Save annotations and close old Annotator tabs before continuing. Your existing workspace will be retained.' }
+    Write-Host 'Finding existing application...'
+    $shell = New-Object -ComObject WScript.Shell
+    $shortcutPath = Join-Path ([Environment]::GetFolderPath('Desktop')) 'PiG Annotator.lnk'
+    $candidates = @($dest, (Join-Path $local 'app'), $PSScriptRoot)
+    if (Test-Path -LiteralPath $shortcutPath) {
+        $link = $shell.CreateShortcut($shortcutPath)
+        if ($link.WorkingDirectory) { $candidates += $link.WorkingDirectory }
+    }
+    if ($old -and $old.project_dir) { $candidates += [string]$old.project_dir }
+    $remotes = @($repo,'https://github.com/valentina-dlt/pig-video-behavior-annotator','git@github.com:valentina-dlt/pig-video-behavior-annotator.git')
+    $existing = $null
+    foreach ($candidate in ($candidates | Select-Object -Unique)) {
+        if (Test-Path -LiteralPath (Join-Path $candidate '.git')) {
+            $remote = & $git -C $candidate remote get-url origin
+            if ($LASTEXITCODE -eq 0 -and $remote -in $remotes) { $existing = $candidate; break }
+        }
+    }
+    if ($existing) {
+        $dest = $existing
+        Write-Host "Updating $dest"
+        & $git -C $dest pull --ff-only
+        if ($LASTEXITCODE -ne 0) { throw 'Git update failed. Existing application and research retained.' }
+    } else {
+        if (Test-Path -LiteralPath $dest) { throw "Documents\PiG-Annotator already exists but is not a valid Git clone. No files overwritten." }
+        Write-Host 'Downloading Git-connected application to Documents...'
+        & $git clone $repo $dest
+        if ($LASTEXITCODE -ne 0) { throw 'Git clone failed. Check that GitHub access is active.' }
+    }
+    foreach ($file in @('launch.py','server.py','recover_windows.py','Open Pig Annotator.bat')) {
+        if (!(Test-Path -LiteralPath (Join-Path $dest $file))) {
+            & $git -C $dest restore --source=HEAD -- $file
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath (Join-Path $dest $file))) { throw "Missing application file: $file" }
+        }
+    }
+    Set-Content -LiteralPath (Join-Path $dest '.python-path.txt') -Value $python -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $dest '.git-path.txt') -Value $git -Encoding UTF8
+    Write-Host 'Recovering existing annotation sessions...'
+    & $python (Join-Path $dest 'recover_windows.py') --setup-file $PSCommandPath
+    if ($LASTEXITCODE -ne 0) { throw 'Workspace recovery stopped. Existing research was retained.' }
+    $shortcut = $shell.CreateShortcut($shortcutPath)
+    $shortcut.TargetPath = Join-Path $dest 'Open Pig Annotator.bat'
+    $shortcut.WorkingDirectory = $dest
+    $shortcut.Arguments = ''
+    $shortcut.Save()
+    if ($old -and [string]$old.project_dir -ne $dest) {
+        Notify 'Installation complete. Restart Windows once, then open PiG Annotator from the Desktop. Existing research files are retained.'
+        exit 0
+    }
+    & $python (Join-Path $dest 'launch.py')
+    if ($LASTEXITCODE -ne 0) { throw 'Application startup failed. See the console and pig-annotator.log in the Windows temporary folder.' }
+    Notify 'Setup complete. Use the PiG Annotator desktop shortcut.'
+    exit 0
+} catch {
+    Write-Host $_.Exception.Message
+    Notify $_.Exception.Message
     exit 1
 }
