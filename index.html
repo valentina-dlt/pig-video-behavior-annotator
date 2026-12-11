@@ -909,7 +909,7 @@
         </div>
       </div>
       </details>
-<details><summary>Manage animals</summary><div class="animal-settings-grid"><label>Animal <select id="settingsAnimal" aria-label="Animal being configured"></select></label><label>End of review week <input id="pigWeekEnd" type="datetime-local" value="2023-03-09T05:59:58"></label></div><div class="row animal-settings-actions"><button id="addPig" type="button">+ New pig</button><span class="subtle">Saves before switching animals.</span></div></details>
+<details><summary>Manage animals</summary><div class="animal-settings-grid"><label>Animal <select id="settingsAnimal" aria-label="Animal being configured"></select></label><label>End of review week <input id="pigWeekEnd" type="datetime-local" value="2023-03-09T05:59:58"></label><label style="grid-column:1/-1">Video source <div style="display:flex;gap:6px;align-items:center"><input id="pigSourcePath" readonly placeholder="Default video library" style="flex:1;min-width:0"><button id="choosePigSource" type="button">Browse…</button></div></label></div><div class="row animal-settings-actions"><button id="addPig" type="button">+ New pig</button><span class="subtle">Saves before switching animals.</span></div></details>
 <details><summary>Advanced · backups, updates &amp; recovery</summary><div class="row"><button id="exportSessionJson" type="button">Export session.json</button><button id="importSessionJson" type="button">Import session / CSV</button><input id="sessionJsonFile" type="file" accept=".json,.csv,application/json,text/csv" multiple hidden><button id="loadSession" type="button">Restore Draft</button><button id="exportCsv" class="primary" type="button">Export CSV</button><button id="exportTrackerCsv" type="button">Export tracker CSV</button><span id="githubUpdateStatus" class="subtle" role="status" aria-live="polite"></span></div><details><summary>Destructive actions</summary><button id="clearAll" class="danger" type="button">Clear</button></details></details>
 </div>
 </header>
@@ -1227,6 +1227,10 @@
 
     let activePig = localStorage.getItem(pigWorkspaceKey("pigLastActiveAnimal")) || (pigWorkspace.reviewer ? "1" : "17");
     let switchingPig = false;
+    let selectedSource = {root:pigWorkspace.series,path:pigWorkspace.video_root||"",custom:false};
+    let loadedSourceRoot="", loadedSourceRelative="";
+    let sourceSelectionBusy=false;
+    window.pigActiveSource=()=>selectedSource.root||pigWorkspace.series;
     const pigDraftKey = () => pigWorkspaceKey("pigVideoAnnotatorDraft-" + activePig);
     const pigFinishedKey = () => pigWorkspaceKey("pigVideoTrackerFinished-" + activePig);
     function updatePigPaths() {
@@ -1473,7 +1477,8 @@
 
     function videoIdentity(value) {
       const timestamp = parseVideoDate(value);
-      return timestamp ? `timestamp:${timestamp.getTime()}` : cleanWatchedName(value);
+      const prefix=selectedSource.custom && String(value||"").startsWith(selectedSource.path.replace(/\/$/,"")+"/") ? selectedSource.root+":" : "";
+      return prefix+(timestamp ? `timestamp:${timestamp.getTime()}` : cleanWatchedName(value));
     }
 
     function deduplicateAndSort(items) {
@@ -1609,6 +1614,8 @@
     function metadata() {
       return {
         source_path: els.sourcePath.value.trim(),
+        source_root: loadedSourceRoot,
+        source_relative: loadedSourceRelative,
         common_video_folder: els.commonFolder.value.trim(),
         video_file: state.videoName,
         video_size_bytes: state.videoSize,
@@ -2062,7 +2069,8 @@
       const resumeIndex = resumeVideo
         ? videoQueue.findIndex(item => videoIdentity(item.path || item.name) === resumeVideo.id)
         : -1;
-      currentQueueIndex = resumeIndex >= 0 ? resumeIndex : 0;
+      const unfinishedIndex=videoQueue.findIndex(item=>!trackerFinished[videoIdentity(item.path||item.name)]);
+      currentQueueIndex = resumeIndex >= 0 ? resumeIndex : Math.max(0,unfinishedIndex);
       renderQueue();
       buildTracker();
       els.status.textContent = "Opening video from saved folder catalogue…";
@@ -2135,8 +2143,8 @@
     // The browser's saved FileSystemHandles are not used for this library:
     // those handles can point to a missing mount after moving between networks.
     async function restoreServerNetworkFolder(forceRescan = false) {
-      if (!pigWorkspace.video_root && activePig !== "17" && activePig !== "28") return false;
-      const rootName = pigWorkspace.series || "Pens 1-12- Litter 2 and 3- Jan 23 onwards";
+      if (!selectedSource.custom && !pigWorkspace.video_root && activePig !== "17" && activePig !== "28") return false;
+      const rootName = selectedSource.root || pigWorkspace.series || "Pens 1-12- Litter 2 and 3- Jan 23 onwards";
       const rootResponse = await fetch("/api/network-folder?root=" +
         encodeURIComponent(rootName), {cache:"no-store"});
       const rootStatus = await rootResponse.json();
@@ -2146,7 +2154,7 @@
         root:rootName, mountedPath:rootStatus.mount, pig:activePig
       });
 
-      const rootLabel = pigWorkspace.video_root ? pigWorkspace.video_root.replace(/\/$/,"") + "/" : "/Volumes/" + rootName + "/";
+      const rootLabel = selectedSource.path ? selectedSource.path.replace(/\/$/,"") + "/" : "/Volumes/" + rootName + "/";
       const {start, endExclusive} = reviewBounds();
       const inReviewWeek = item => {
         const timestamp = new Date(item.timestamp);
@@ -2256,7 +2264,7 @@
     }
 
     async function restoreRememberedFolder() {
-      if (pigWorkspace.video_root || (!pigWorkspace.reviewer && (activePig === "17" || activePig === "28"))) {
+      if (selectedSource.custom || pigWorkspace.video_root || (!pigWorkspace.reviewer && (activePig === "17" || activePig === "28"))) {
         try {
           els.status.textContent = "Finding the reconnected university network share…";
           if (await restoreServerNetworkFolder()) return;
@@ -2301,7 +2309,7 @@
     async function loadPresetWeek() {
       els.loadPresetWeek.disabled = true;
       try {
-        if (pigWorkspace.video_root || (!pigWorkspace.reviewer && (activePig === "17" || activePig === "28"))) {
+        if (selectedSource.custom || pigWorkspace.video_root || (!pigWorkspace.reviewer && (activePig === "17" || activePig === "28"))) {
           update("Refreshing the university network video catalogue…");
           await restoreServerNetworkFolder(true);
         } else {
@@ -2447,6 +2455,7 @@
       isVideoLoading = true;
       document.getElementById("playPause").disabled = true;
       loadedVideoId = "";
+      loadedSourceRoot=""; loadedSourceRelative="";
       document.getElementById("markCurrentFinished").disabled = true;
       els.currentVideoLabel.textContent = `Loading ${item.name || "video"}...`;
       try {
@@ -2470,7 +2479,7 @@
         try {
           const relative = item.relative || (item.path?.startsWith(VIDEO_ROOT)
             ? item.path.slice(VIDEO_ROOT.length) : item.name);
-          const folderName = VIDEO_ROOT.split("/").filter(Boolean).pop();
+          const folderName = selectedSource.custom ? selectedSource.root : VIDEO_ROOT.split("/").filter(Boolean).pop();
           const knownSize = item.file?.size ?? item.size ?? null;
           const registration = await fetch("/api/network-video", {
             method:"POST",
@@ -2528,6 +2537,8 @@
           source:delivery
         });
         currentQueueIndex = index;
+        loadedSourceRoot=selectedSource.custom ? selectedSource.root : (pigWorkspace.series||VIDEO_ROOT.split("/").filter(Boolean).pop());
+        loadedSourceRelative=item.relative || (item.path?.startsWith(VIDEO_ROOT)?item.path.slice(VIDEO_ROOT.length):item.name);
         loadedVideoId = videoIdentity(item.path || item.name || item.file?.name);
         if (resumeVideo && resumeVideo.id === loadedVideoId) {
           const seconds = Number(resumeVideo.seconds);
@@ -2637,6 +2648,7 @@
     }
 
     function logEvent(kind = "Seizure detection") {
+      if(isVideoLoading || sourceSelectionBusy || switchingPig || !els.video.src || els.video.readyState<1) return update("Load a recording before annotating.");
       const isSeizure = kind === "Seizure detection";
       const current = els.video.currentTime || 0;
       const start = current;
@@ -2930,6 +2942,7 @@
       videoQueue = [];
       currentQueueIndex = -1;
       loadedVideoId = "";
+      loadedSourceRoot=""; loadedSourceRelative="";
       resumeVideo = null;
       currentWatchPosition = null;
       lastPositionDiskSaveAt = 0;
@@ -2966,8 +2979,53 @@
       settingsAnimal.value=activePig;
       return data;
     }
-    async function switchPig(pig) {
+    async function readSelectedSource(){
+      const r=await fetch("/api/pig-source?pig="+encodeURIComponent(activePig),{cache:"no-store"});
+      const d=await r.json();
+      if(!r.ok)throw Error(d.error||"Could not read video source");
+      selectedSource=d;
+      if(d.custom) VIDEO_ROOT=d.path.replace(/\/$/,"")+"/";
+      document.getElementById("pigSourcePath").value=d.path||"Default video library";
+      document.getElementById("pigSourcePath").title=d.path||"Default video library";
+      if(d.custom)els.commonFolder.value=VIDEO_ROOT;
+      updatePigPaths();
+      window.dispatchEvent(new CustomEvent("pig-source-selected",{detail:{root:d.root,path:d.path}}));
+    }
+    async function choosePigSource(){
+      if(sourceSelectionBusy || switchingPig || isVideoLoading) return update("Wait until the current video finishes loading.");
+      sourceSelectionBusy=true;
+      const button=document.getElementById("choosePigSource");
+      button.disabled=true;
+      const pig=activePig;
+      try{
+        els.video.pause();stopReverse();
+        const picker=await fetch("/api/workspace-picker",{method:"POST"});
+        const chosen=await picker.json();
+        if(!picker.ok)throw Error(chosen.error||"Folder picker unavailable");
+        if(!chosen.path)return;
+        if(pig!==activePig)throw Error("Animal changed; select the folder again.");
+        clearTimeout(diskSaveTimer);saveDraft(true);clearTimeout(diskSaveTimer);
+        if(diskSaving || !await flushDiskSave())throw Error("Current session was not saved; folder unchanged.");
+        const r=await fetch("/api/pig-source",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pig,path:chosen.path})});
+        const d=await r.json();if(!r.ok)throw Error(d.error);
+        // Do not reset state.events or trackerFinished. They belong to the animal.
+        ++videoLoadRequest;loadedVideoId="";loadedSourceRoot="";loadedSourceRelative="";
+        videoQueue=[];trackerRows=[];currentQueueIndex=-1;resumeVideo=null;currentWatchPosition=null;
+        localStorage.removeItem(pigWorkspaceKey("pigWatchPosition-"+activePig));
+        els.video.pause();els.video.removeAttribute("src");els.video.load();
+        els.sourcePath.value="";state.videoName="";state.videoSize="";state.duration=0;state.maxViewed=0;
+        renderQueue();renderTracker();
+        await readSelectedSource();
+        saveDraft(true);
+        await restoreServerNetworkFolder(true);
+        update("Video source changed. Previous annotations and finished-video marks retained.");
+      }catch(e){update("Video source: "+e.message);alert(e.message);}
+      finally{button.disabled=false;sourceSelectionBusy=false;}
+    }
+    document.getElementById("choosePigSource").addEventListener("click",choosePigSource);
+    async function switchPig(pig,skipRestore=false) {
       if (pig === activePig) return;
+      if(sourceSelectionBusy) throw Error("Finish selecting the video folder first.");
       if (!/^[A-Za-z0-9_-]{1,40}$/.test(pig)) throw Error("Invalid pig number");
       clearTimeout(diskSaveTimer);
       // Save even when the currently selected video has not finished.
@@ -2978,6 +3036,7 @@
       switchingPig = true;
       try {
         activePig = pig;
+        selectedSource={root:pigWorkspace.series,path:pigWorkspace.video_root||"",custom:false};
         localStorage.setItem(pigWorkspaceKey("pigLastActiveAnimal"), pig);
         VIDEO_ROOT = pigWorkspace.video_root ? pigWorkspace.video_root.replace(/\/$/,"") + "/" : "/Volumes/Pens 1-12- Litter 2 and 3- Jan 23 onwards/";
         els.pigWeekEnd.value = pigWorkspace.reviewer ? new Date().toISOString().slice(0,10)+"T23:59" : pig === "28" ? "2023-02-18T23:59" : "2023-03-09T05:59";
@@ -2985,8 +3044,9 @@
         const cached = getDraft();
         if (cached) loadDraft(true);
         await restoreDiskSession();
+        await readSelectedSource();
         await listPigs();
-        try { await restoreRememberedFolder(); } catch (_) {}
+        if(!skipRestore)try { await restoreRememberedFolder(); } catch (_) {}
         update("Switched to Pig " + activePig + ". Session and video folder are isolated.");
       } finally { switchingPig = false; }
     }
@@ -3002,8 +3062,9 @@
       const pig = id.trim().replace(/^pig[ _-]*/i,"");
       if (!/^[A-Za-z0-9_-]{1,40}$/.test(pig)) return alert("Use a simple pig number.");
       try {
-        await switchPig(pig);
-        alert("Pig " + pig + " created. Set this pig's review-week END date/time and choose its video folder before scoring.");
+        await switchPig(pig,true);
+        await choosePigSource();
+        document.getElementById("pigWeekEnd").focus();
       } catch (err) { alert(err.message); }
     });
     els.pigWeekEnd.addEventListener("change", () => {
@@ -3625,6 +3686,7 @@
     switchingPig = true;
     (async () => {
       await restoreDiskSession();
+      await readSelectedSource();
       switchingPig = false;
       await restoreRememberedFolder();
       if (!videoQueue.length) {
@@ -3672,7 +3734,7 @@
  document.getElementById("closeRecordings").onclick=()=>document.getElementById("toggleWorklist").click();
  button.onclick=async()=>{try{const r=await fetch("/api/open-workspace",{method:"POST"});const d=await r.json();if(!r.ok)throw Error(d.error); }catch(e){alert(e.message)}};
 })();
-</script><script src="project-guide.js?v=1"></script><script src="source-monitor.js?v=2"></script><script>
+</script><script src="project-guide.js?v=1"></script><script src="source-monitor.js?v=3"></script><script>
 document.getElementById("desktopShortcut").onclick=async()=>{const b=document.getElementById("desktopShortcut"),s=document.getElementById("shortcutStatus");b.disabled=true;try{const r=await fetch("/api/desktop-shortcut",{method:"POST"}),d=await r.json();if(!r.ok)throw Error(d.error);s.textContent=d.message;}catch(e){s.textContent="Shortcut not created. "+e.message+" — Mac: make an alias of Open Pig Annotator.command in Finder and move it to Desktop. Windows: right-click Open Pig Annotator.bat → Send to → Desktop (create shortcut).";}finally{b.disabled=false;}};
 </script></body>
 </html>
