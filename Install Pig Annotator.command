@@ -18,4 +18,7 @@ chmod +x "$dest/Open Pig Annotator.command"
 if ! command -v ffmpeg >/dev/null && [[ ! -x "$HOME/.local/bin/ffmpeg" ]]; then
   /usr/bin/osascript -e 'display dialog "FFmpeg is needed only for cropped video exports. You can begin annotating now and install FFmpeg later." buttons {"OK"}'
 fi
+if ! /usr/bin/python3 "$dest/desktop_shortcut.py"; then
+  /usr/bin/osascript -e 'display dialog "To add a desktop shortcut, locate Open Pig Annotator.command in Finder, choose Make Alias, and move the alias to Desktop." buttons {"OK"}'
+fi
 open "$dest/Open Pig Annotator.command"
