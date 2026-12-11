@@ -3003,7 +3003,7 @@
       const pig=activePig;
       try{
         els.video.pause();stopReverse();
-        const picker=await fetch("/api/workspace-picker",{method:"POST"});
+        const picker=await fetch("/api/workspace-picker",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({purpose:"video",pig,initial:selectedSource.path||pigWorkspace.video_root||""})});
         const chosen=await picker.json();
         if(!picker.ok)throw Error(chosen.error||"Folder picker unavailable");
         if(!chosen.path)return;
