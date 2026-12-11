@@ -5,6 +5,7 @@ import signal
 import subprocess
 import sys
 import time
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -40,8 +41,8 @@ def main():
         report("restarting","Code updated; restarting the annotator.")
         os.kill(pid, signal.SIGTERM)
         time.sleep(1.2)
-        with open("/tmp/pig-annotator.log","a") as log:
-            subprocess.Popen([sys.executable,str(ROOT/"server.py")],cwd=str(ROOT),stdout=log,stderr=log,start_new_session=True)
+        with open(Path(tempfile.gettempdir())/"pig-annotator.log","a") as log:
+            subprocess.Popen([sys.executable,str(ROOT/"server.py")],cwd=str(ROOT),stdout=log,stderr=log,**({"creationflags":subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS} if os.name=="nt" else {"start_new_session":True}))
         report("updated","Updated to " + remote[:8] + ". Reload the browser.")
     except Exception as error:
         report("error",str(error))
