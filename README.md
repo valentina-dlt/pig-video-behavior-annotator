@@ -1,92 +1,43 @@
-# Pig Video Behavior Annotator
+# PiG Annotator
 
-Local browser tool for **Mode 1: Seizure Detection**. Classification/severity scoring is for a later mode.
+Local, read-only-source pig video annotation and seizure processing. One application for macOS and Windows.
 
-## Use
+## Install
 
-1. Double-click `Open Pig Annotator.command`.
-2. Select **Videos up to 10th March** once. On reconnect, choose **Allow on every visit**.
-3. Only March 2-9 filenames are queued; one video opens at a time.
-4. Log `Yes`, `Possible`, a timestamped note, or restless sleep; add pig/zone and notes as needed.
-5. Export CSV.
+[Download the installer bundle](https://github.com/valentina-dlt/pig-video-behavior-annotator/archive/refs/heads/main.zip) (GitHub access required). Extract the ZIP, then open the installer for your computer:
 
-Videos are newest-first. Repeated timestamps are collapsed. Finishing a video removes it from the active list and loads the next unfinished file. Use **Show finished** to review completed files.
-The worklist is the single place to load, finish, and review video status.
+| macOS | Windows |
+|---|---|
+| Install Pig Annotator.command | Install Pig Annotator.bat |
 
-Playback speed ranges from `0.25x` to `16x` and carries across videos.
-Playback zoom and drag position also carry across videos.
-Audio controls are below the video. **Audio mode** returns playback to `4x` and unmutes it.
+Choose where to install the software (Documents is suggested). The installer checks Python and Git, downloads an updateable Git clone and opens the workspace wizard. Windows can offer dependency installation through WinGet when available; managed university computers may require IT approval. On Mac, if Gatekeeper blocks the launcher, follow your organization's approved software policy; on a trusted downloaded copy, executable permission may need to be set once with `chmod +x "Install Pig Annotator.command"`. Chrome is recommended. FFmpeg and FFprobe are optional for annotation but required for crop previews and video exports. On Windows, use an approved FFmpeg build with libx264 and drawtext; on Mac, FFmpeg on PATH or standalone binaries in ~/.local/bin are supported.
 
-Cropping and clipping are done manually from the seizure log. New annotations use the current video timestamp; historical clip fields remain compatible with saved sessions.
+After installation, use **Open Pig Annotator.command** (Mac) or the **PiG Annotator** desktop shortcut / **Open Pig Annotator.bat** (Windows). Do not use the extracted installer ZIP as your research workspace. The toolbar **Update** button saves progress and updates the Git clone; GitHub credentials may be required. Do not edit tracked code in the installed copy.
 
-## Viewing Tracker
+## First project
 
-The fixed window is `2023-03-02 05:59:58` through `2023-03-09 05:59:58`. The tracker builds automatically. Only UI **finished** marks count.
+1. Create a workspace in a dedicated local folder, enter a reviewer ID and choose the original video directory (mounted network or local folder).
+2. Settings → Manage animals: select or add an animal and set the review-week end. Settings → Video library: connect or refresh videos.
+3. Annotate using buttons or shortcuts. Videos load in sequence; Finish + next records completion. Click Saved to see the durable save folder.
+4. Seizure Processing → Consolidate: group markers, set onset and offset, draw a crop and confirm.
+5. Review: verify confirmed episodes and crops (Verify All is available).
+6. Export: generate clips and consolidated spreadsheet, then download the export.
 
-Coverage turns green only if queued files reach the required start timestamp and have no >45 minute gaps.
+Click the small **i** on either toolbar for this guide.
+
+## Requirements and data safety
+
+- Python 3.9 or newer, Git, Chrome recommended. No Python package installation is required for the app itself.
+- Source MP4 names must contain a date and time in the supported format, e.g. 2023-02-13 06-20-31.mp4. The review window filters by recording date.
+- Original videos are read-only. New reviewers use separate local data folders, browser drafts and review state. This is not a multi-user cloud sync or access-control system. Do not edit the same reviewer session from multiple tabs or computers simultaneously.
+- Keep workspace folders outside the application and source video folders. Move an existing project only after saving and making a backup. To resume an existing reviewer choose Open existing and its original workspace root. Legacy sessions can be opened using Use old sessions. Existing Mac configuration is preserved.
+- Crop preview and export require FFmpeg and FFprobe, including H.264 encoding and drawtext for labeled clips. Export runs are saved separately and include Excel/CSV and MP4 files.
+- Windows support has been implemented but needs a real Windows end-to-end acceptance test. macOS first-install and export regression testing are also recommended.
 
 ## Shortcuts
 
-- `Y` yes, `?` possible
-- `T` timestamped note; `R` restless sleep (Asleep + restless sleep tag)
-- Notes and restless sleep leave the seizure cell blank, use the current video timestamp, and retain per-event video metadata. Existing No annotations remain readable; `N` no longer logs an event.
-- `Space` play/pause
-- `Left` / `Right` scrub 5s
-- `Z` undo, `B` hide/show buttons, `P` print key
+Y yes seizure · ? possible · T note · R restless sleep · Space play/pause · Left/Right scrub · Z undo · B hide/show buttons.
 
-## Autosave
+## Troubleshooting
 
-The local Python server now automatically saves **session_data/session.json** and **session_data/seizure_details.csv** after changes. Each file has a **.bak** previous-version backup. Chrome also retains a fallback draft. The status bar confirms durable saves or reports errors. On a new Mac, choose the mounted video folder again; session data is local and is intentionally not committed to GitHub. Copy your session_data directory from the old Mac to retain your actual session. The launcher locates the project directory automatically.
-
-## Moving sessions between devices
-
-Use **Export session.json** on the source Mac, transfer that file, and use **Import session.json** on the destination Mac. The imported file replaces the active session after confirmation, then the local server persists it to `session_data/session.json` and regenerates `session_data/seizure_details.csv`. Select the mounted video folder again for playback. Exporting the CSV alone does not restore full tracker state.
-
-## Updating without downloading ZIP files
-
-Install a Git clone once (instead of a GitHub ZIP download):
-
-```sh
-cd "$HOME/Documents"
-git clone https://github.com/valentina-dlt/pig-video-behavior-annotator.git Pig-Video-Annotator
-chmod +x "$HOME/Documents/Pig-Video-Annotator/Open Pig Annotator.command"
-```
-
-Double-click the `.command` launcher for subsequent uses. A Git-clone installation checks for updates with `git pull --ff-only` before opening; a downloaded ZIP has no Git metadata and cannot update this way. Do not delete the old `session_data` directory or Chrome draft until your session has been migrated. Restart an already-running Python server to apply server-code updates. GitHub hosting itself cannot access the local SMB-mounted video files or write local session files.
-
-## Multi-pig workspaces
-
-The toolbar provides **Active pig**, **+ New pig**, **End of review week**, and **View pig files**. Each pig has a separate browser draft, remembered Chrome video-directory permission, finished-video tracker, and disk workspace. Choose the end of that pig's review week (local date/time): the app uses the preceding 7 days to filter video timestamps. Choose or reconnect the pig's video folder once, and Chrome remembers its directory handle for that pig. Video discovery traverses nested subfolders to depth 7.
-
-Files are written to `session_data/pig_<NUMBER>/session.json` and `session_data/pig_<NUMBER>/pig_<NUMBER>_seizure_details.csv`, with previous-version `.bak` files. **View pig files** offers direct download links. Switching pigs first attempts to save the current pig and refuses the switch if disk saving fails. Old files in `session_data/session.json` and `session_data/seizure_details.csv` are not modified; legacy JSON is a fallback for Pig 17 if no pig-specific copy exists. Import other historical sessions while the correct pig is selected, keeping originals as backups. For new pigs, verify the review-week endpoint before scoring.
-
-This feature is not a cloud session sync: copying the separate pig folders between machines or importing each pig's JSON is still required. Stop/restart an existing Python server after pulling updates to `server.py`. Do not open the app simultaneously in multiple tabs for independent edits to the same pig.
-
-## One-click GitHub updates
-
-The **Update from GitHub** toolbar button saves the active pig first, checks the authenticated Git clone for new commits, fast-forward updates tracked code, restarts the local Python server when code changed, and reloads the page. Updates never modify the ignored `session_data/` pig folders. Failures show a visible message. The update requires working Git credentials in macOS Keychain, a Git clone rather than a ZIP, and clean tracked files. Only localhost is allowed to trigger the update.
-
-**One-time bootstrap:** Because old copies of `server.py` lack `/api/update`, run `git pull --ff-only` and restart the local server once after installing this feature. Thereafter the GUI button handles normal updates.
-
-## Laptop viewing layout
-
-Session controls start minimized. Use **Show session controls** in the compact top bar to access updates, pig selection, saving and imports; **Hide session controls** returns the space to the video. This preference is remembered on this browser. Autosave status stays visible and saving continues while controls are hidden. On laptop-width screens, the video fits the available screen height and the annotation sidebar stays in the normal page layout with compact controls and no separate scrollbar.
-
-The **Video setup & worklist** toggle shares the compact top bar with session controls. The events preview wraps long notes within the sidebar width. Session points have been removed.
-
-
-## Seizure Processing — stage 1
-
-Open **Seizure Processing** from the original annotator header. This separate page reads saved sessions for all pigs and groups Yes/Possible markers with a 60-minute consecutive-marker gap, across recording boundaries. Original recordings and session files remain unchanged. Review progress is saved locally to `session_data/processing/review.json`, with revision checks and a previous-version backup. Load recordings, set onset/offset, draw and preview a crop, confirm/reject/defer, or merge/split untouched groups. New markers can be refreshed without replacing existing review work. Unresolved source timestamps and ambiguous recordings are surfaced instead of guessed. Review and Export are reserved for subsequent verified stages.
-
-Planned final outputs: `CDKL5_Pig_Seizure_Log.xlsx` and matching CSV (Pig, Seizure ID, Date, Onset, Offset, Duration (s), Filepath), plus `Seizure Clips/Pig 17/Pig17_S001_2023-03-02.mp4` (date of onset, no time in filename). MP4/H.264 at real time with native crop proportions and frame rate, original audio, 30 seconds padding each side, top-left pig/seizure ID and top-right updating recording timestamp only. No bottom labels. Only confirmed episodes appear in the final review table.
-
-
-## Seizure Processing — stage 2
-
-The Review tab displays only confirmed episodes, chronological per pig, with date-inclusive clip paths. Edit pig IDs and recording timestamps (within the same verified recording); use Open to correct cross-recording bounds or crop in Consolidate. Preview the crop at onset and offset and mark it verified. Review reports unresolved groups and missing marker accounting without showing rejected or merged rows. Add omitted episodes via source recording lookup and validate them in Consolidate. Export remains disabled until the next implementation stage.
-
-
-## Seizure Processing — stage 3
-
-Consolidate: Zoom +/− (1×–8×), Reset zoom and drag to pan; crop coordinates remain normalized to the source frame. Export verifies that every original Yes/Possible marker is accounted for, all groups are resolved, and all confirmed crops are verified. It runs locally in the background and writes each run to `session_data/exports/<run>/CDKL5 Pig Seizure Review/`, never overwriting an earlier run. Excel/CSV use the agreed columns and relative clickable clip paths. FFmpeg/FFprobe must be installed for MP4 production (Homebrew paths supported). The exporter reads original recordings without modifying them; small camera gaps are logged and the timestamp jumps over missing footage, larger gaps or ambiguous sources stop export. Source-native frame rate and crop dimensions are preserved (even-pixel rounding for H.264). Test with `python test_export.py` (test-only dependency openpyxl).
+Check the save indicator and Settings first. If a required tool cannot be installed on a managed computer, contact IT; do not bypass institutional security policies. The launcher log is in the operating system's temporary folder as pig-annotator.log. Use the configured source folder rather than a Mac-specific mount path on Windows.
