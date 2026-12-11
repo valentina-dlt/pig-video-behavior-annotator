@@ -370,6 +370,14 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.respond(400,{"error":str(exc)})
         if (REVIEWER or WORKSPACE_SETTINGS.get("scope_required") or self.headers.get("X-Pig-Workspace")) and self.headers.get("X-Pig-Workspace") != WORKSPACE_SCOPE:
             return self.respond(409,{"error":"Workspace changed. Reload this tab before saving."})
+        if self.path == "/api/desktop-shortcut":
+            if urlsplit(self.headers.get("Origin","")).netloc not in ("127.0.0.1:8765","localhost:8765"):
+                return self.respond(403,{"error":"Local application only"})
+            try:
+                import desktop_shortcut
+                return self.respond(200,{"message":desktop_shortcut.create()})
+            except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as exc:
+                return self.respond(400,{"error":str(exc)})
         if self.path == "/api/open-workspace":
             if urlsplit(self.headers.get("Origin","")).netloc not in ("127.0.0.1:8765","localhost:8765"):
                 return self.respond(403, {"error":"Local app only"})
