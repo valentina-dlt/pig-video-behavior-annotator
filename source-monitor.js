@@ -2,7 +2,7 @@
 (() => {
   const info=window.pigWorkspace;
   if(!info || info.needs_setup || (info.reviewer && !info.video_root)) return;
-  let busy=false, unavailable=false, dismissed=false, lastCheck=0, timer=null, currentState="checking";
+  let busy=false, unavailable=false, dismissed=false, lastCheck=0, awaySince=null, currentState="checking";
   const badge=document.createElement("button");
   badge.type="button";badge.id="sourceConnection";badge.textContent="Source …";badge.title="Check video source connection";
   const bar=document.querySelector(".header-main")||document.querySelector(".header-right .header-actions");
@@ -42,7 +42,7 @@
   dialog.addEventListener("cancel",()=>{dismissed=true;});
   window.addEventListener("keydown",e=>{if(dialog.open){e.stopImmediatePropagation();if(e.key==="Escape"){e.preventDefault();close();}}},true);
   async function check(force=false,relative=""){
-    if(busy || (!force && Date.now()-lastCheck<12000))return;
+    if(busy || (!force && (unavailable || Date.now()-lastCheck<12000)))return;
     busy=true;lastCheck=Date.now();
     const retry=dialog.querySelector("#sourceRetry");
     retry.disabled=true;dialog.querySelector("#sourceResult").textContent="Checking read-only access…";
@@ -75,16 +75,37 @@
   badge.onclick=()=>{dismissed=false;show();check(true);};
   dialog.querySelector("#sourceRetry").onclick=()=>check(true);
   window.pigCheckSource=()=>check(true);
+  function markReadable(){
+    const recovered=unavailable;
+    unavailable=false;dismissed=false;currentState="connected";
+    badge.dataset.state="connected";badge.textContent="Source ✓";
+    badge.title="Video loaded successfully";
+    if(dialog.open){
+      dialog.querySelector("#sourceDialogTitle").textContent="Video source connected";
+      dialog.querySelector("#sourceResult").textContent="Video access restored.";
+    }
+    // Successful media access is evidence, not a reason to send another probe.
+    // Do not dispatch reconnect here: the caller is already loading a video.
+  }
+  function onFailure(){if(!unavailable && !busy && Date.now()-lastCheck>=12000)check(true);}
   const priorFetch=window.fetch.bind(window);
   window.fetch=async(url,options)=>{
     const response=await priorFetch(url,options);
-    if(!response.ok && /^\/api\/(network-folder|network-catalogue|network-video|crop-preview|export)(\?|$)/.test(String(url)))check(true);
+    if(!response.ok && /^\/api\/(network-folder|network-catalogue|network-video|crop-preview|export)(\?|$)/.test(String(url)))onFailure();
     return response;
   };
-  document.addEventListener("error",e=>{if(e.target instanceof HTMLVideoElement)check(true);},true);
-  document.addEventListener("visibilitychange",()=>{if(!document.hidden)check(true);});
-  window.addEventListener("focus",()=>check());
+  document.addEventListener("error",e=>{if(e.target instanceof HTMLVideoElement)onFailure();},true);
+  document.addEventListener("loadedmetadata",e=>{if(e.target instanceof HTMLVideoElement && e.target.currentSrc.includes("/api/network-video?"))markReadable();},true);
+  function markAway(){if(awaySince===null)awaySince=Date.now();}
+  function returnToApp(){
+    if(document.hidden || !document.hasFocus())return;
+    const elapsed=awaySince===null?0:Date.now()-awaySince;
+    awaySince=null;
+    if(elapsed>=5*60*1000 && !unavailable)check(false);
+  }
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)markAway();else returnToApp();});
+  window.addEventListener("blur",markAway);
+  window.addEventListener("focus",returnToApp);
   window.addEventListener("online",()=>check(true));
-  check(true);timer=setInterval(()=>{if(!document.hidden)check();},30000);
-  window.addEventListener("pagehide",()=>clearInterval(timer),{once:true});
+  check(true);
 })();
