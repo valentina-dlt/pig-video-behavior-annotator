@@ -53,7 +53,8 @@ def validate(groups, raw_sessions):
             if e.get("seizureDetected") not in ("Yes","Possible"):
                 continue
             prefix=f"{pig}:{i}:{e.get('loggedAt') or ''}:"
-            if not any(k.startswith(prefix) and finite(m.get("seconds")) and abs(m["seconds"]-float(e["time"]))<.001 and m.get("label")==e["seizureDetected"] for k,m in markers.items()):
+            source=e.get("sourceMetadata") or {}
+            if not any(k.startswith(prefix) and finite(m.get("seconds")) and abs(m["seconds"]-float(e["time"]))<.001 and m.get("label")==e["seizureDetected"] and (not source.get("source_root") or (m.get("sourceRoot")==source["source_root"] and m.get("sourceRelative")==source.get("source_relative",""))) for k,m in markers.items()):
                 raise ValueError("Unaccounted original marker for Pig "+pig+"; refresh and review.")
     rows = sorted((g for g in groups if g["status"]=="confirmed"),key=lambda g:(str(g.get("animal","")).zfill(40), g.get("onset",{}).get("at",0)))
     if not rows:
@@ -72,6 +73,9 @@ def validate(groups, raw_sessions):
                 raise ValueError("Invalid source recording bounds.")
         if b["at"]<=a["at"]:
             raise ValueError("Offset must follow onset.")
+        source_root=a.get("root") or network.SERIES
+        if (b.get("root") or network.SERIES)!=source_root or (g.get("cropReference") and (g["cropReference"].get("root") or network.SERIES)!=source_root) or any((m.get("sourceRoot") or network.SERIES)!=source_root for m in g["markers"]):
+            raise ValueError("Episode or crop spans different video sources. Split or correct it in Consolidate before export.")
         counts[pig]=counts.get(pig,0)+1
         seq=f"S{counts[pig]:03d}"
         date=date_at(a["at"]).date().isoformat()
@@ -112,13 +116,16 @@ def probe(path, ffprobe):
 def select_segments(g,before,after,ffprobe,root_lookup=None,catalogue=None):
     start=g["onset"]["at"]-before*1000;end=g["offset"]["at"]+after*1000
     # Search the verified mounted series, never arbitrary paths.
+    source_root=g["onset"].get("root") or network.SERIES
+    if (g["offset"].get("root") or network.SERIES)!=source_root:
+        raise ValueError("Episode crosses video sources. Split and verify the crops separately in Consolidate.")
     catalogue=catalogue or network.discover_catalogue
-    root_lookup=root_lookup or (lambda relative:network._find_source(network.SERIES,relative,None))
+    root_lookup=root_lookup or (lambda relative:network._find_source(source_root,relative,None))
     day0=(date_at(start)-timedelta(days=1)).date()
     day1=(date_at(end)+timedelta(days=1)).date()
     if (day1-day0).days>14:
         raise ValueError("Episode spans too many days; check the boundaries.")
-    items=catalogue(network.SERIES,day0.isoformat(),day1.isoformat())["items"]
+    items=catalogue(source_root,day0.isoformat(),day1.isoformat())["items"]
     by={}
     for r in items:
         base=stamp(r["name"])
@@ -184,7 +191,8 @@ def preview_frame(bound,crop,root_lookup=None):
     relative=bound.get("relative")
     if not isinstance(relative,str) or not relative:
         raise ValueError("Missing source recording")
-    root_lookup=root_lookup or (lambda relative:network._find_source(network.SERIES,relative,None))
+    source_root=bound.get("root") or network.SERIES
+    root_lookup=root_lookup or (lambda relative:network._find_source(source_root,relative,None))
     source=root_lookup(relative)
     ffmpeg,ffprobe=executable("ffmpeg"),executable("ffprobe")
     info=probe(source,ffprobe)
